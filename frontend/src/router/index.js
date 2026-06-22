@@ -4,6 +4,12 @@ import { hasPermission, ROLES } from '@/utils/roles'
 
 const routes = [
   {
+    path: '/test/fermentation-chart',
+    name: 'FermentationChartTest',
+    component: () => import('@/views/test/FermentationChartTestView.vue'),
+    meta: { requiresAuth: false },
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('@/views/auth/LoginView.vue'),

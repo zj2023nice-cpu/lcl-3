@@ -107,8 +107,15 @@ const predictionData = computed(() => {
     sumXX += x * x
   }
 
-  const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX)
-  const intercept = (sumY - slope * sumX) / n
+  const denominator = n * sumXX - sumX * sumX
+
+  let slope = 0
+  let intercept = sumY / n
+
+  if (Math.abs(denominator) > 1e-10) {
+    slope = (n * sumXY - sumX * sumY) / denominator
+    intercept = (sumY - slope * sumX) / n
+  }
 
   const lastDate = dayjs(points[points.length - 1].date)
   const lastGravity = points[points.length - 1].gravity
@@ -133,7 +140,7 @@ const predictionData = computed(() => {
   const lastPointDate = dayjs(points[points.length - 1].date)
   const daysSpan = lastPointDate.diff(firstDate, 'day', true)
   const gravityChange = lastGravity - points[0].gravity
-  const dailyChange = daysSpan > 0 ? gravityChange / daysSpan : 0
+  const dailyChange = daysSpan > 0.001 ? gravityChange / daysSpan : 0
 
   return {
     forecastPoints,
