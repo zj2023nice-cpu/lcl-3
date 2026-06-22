@@ -2,6 +2,20 @@ import { get, post, put, del } from './request'
 
 export const getRecipes = (params) => get('/api/recipes/', params)
 
+export const searchRecipesAdvanced = (data) => post('/api/recipes/search', data)
+
+export const getRecipeMetaStyles = () => get('/api/recipes/meta/styles')
+
+export const getRecipeMetaTags = () => get('/api/recipes/meta/tags')
+
+export const getRecipeViews = () => get('/api/recipes/views')
+
+export const createRecipeView = (data) => post('/api/recipes/views', data)
+
+export const updateRecipeView = (id, data) => put(`/api/recipes/views/${id}`, data)
+
+export const deleteRecipeView = (id) => del(`/api/recipes/views/${id}`)
+
 export const getRecipe = (id) => get(`/api/recipes/${id}`)
 
 export const createRecipe = (data) => post('/api/recipes/', data)

@@ -19,6 +19,8 @@ class Recipe(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(128), nullable=False)
+    name_pinyin = Column(String(64), nullable=True)
+    tags = Column(JSON, nullable=True)
     brewery_id = Column(Integer, ForeignKey("breweries.id"), nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     current_version_id = Column(Integer, ForeignKey("recipe_versions.id"), nullable=True)
@@ -29,6 +31,22 @@ class Recipe(Base):
     creator = relationship("User", back_populates="created_recipes", foreign_keys=[created_by])
     current_version = relationship("RecipeVersion", foreign_keys=[current_version_id], back_populates="current_for_recipe", uselist=False)
     versions = relationship("RecipeVersion", back_populates="recipe", foreign_keys="RecipeVersion.recipe_id")
+
+
+class RecipeView(Base):
+    __tablename__ = "recipe_views"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    name = Column(String(128), nullable=False)
+    filters = Column(JSON, nullable=False)
+    sort_by = Column(String(64), nullable=True)
+    sort_order = Column(String(8), nullable=True, default="desc")
+    is_default = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = relationship("User")
 
 
 class RecipeVersion(Base):

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 
 from pydantic import BaseModel
 
@@ -115,15 +115,21 @@ class RecipeVersionResponse(BaseModel):
 
 class RecipeCreate(BaseModel):
     name: str
+    name_pinyin: Optional[str] = None
+    tags: Optional[List[str]] = None
 
 
 class RecipeUpdate(BaseModel):
     name: Optional[str] = None
+    name_pinyin: Optional[str] = None
+    tags: Optional[List[str]] = None
 
 
 class RecipeResponse(BaseModel):
     id: int
     name: str
+    name_pinyin: Optional[str]
+    tags: Optional[List[str]]
     brewery_id: int
     created_by: int
     current_version_id: Optional[int]
@@ -146,3 +152,72 @@ class RecipeCalculationResult(BaseModel):
     estimated_abv: float
     estimated_ibu: float
     estimated_srm: float
+
+
+class RecipeAdvancedSearch(BaseModel):
+    name: Optional[str] = None
+    name_pinyin: Optional[str] = None
+    style: Optional[str] = None
+    tags: Optional[List[str]] = None
+    tag_match: Optional[str] = "any"
+    malt_names: Optional[List[str]] = None
+    hop_names: Optional[List[str]] = None
+    yeast_names: Optional[List[str]] = None
+    ingredient_match: Optional[str] = "any"
+    created_by: Optional[int] = None
+    sort_by: Optional[str] = "updated_at"
+    sort_order: Optional[str] = "desc"
+    page: Optional[int] = 1
+    page_size: Optional[int] = 50
+
+
+class RecipeAdvancedResponse(BaseModel):
+    id: int
+    name: str
+    name_pinyin: Optional[str]
+    tags: Optional[List[str]]
+    brewery_id: int
+    created_by: int
+    current_version_id: Optional[int]
+    created_at: Optional[datetime]
+    updated_at: Optional[datetime]
+    style: Optional[str]
+    avg_rating: Optional[float]
+    use_count: Optional[int]
+    version_count: Optional[int]
+
+
+class RecipeAdvancedListResponse(BaseModel):
+    items: List[RecipeAdvancedResponse]
+    total: int
+
+
+class RecipeViewCreate(BaseModel):
+    name: str
+    filters: dict
+    sort_by: Optional[str] = None
+    sort_order: Optional[str] = "desc"
+    is_default: Optional[int] = 0
+
+
+class RecipeViewUpdate(BaseModel):
+    name: Optional[str] = None
+    filters: Optional[dict] = None
+    sort_by: Optional[str] = None
+    sort_order: Optional[str] = None
+    is_default: Optional[int] = None
+
+
+class RecipeViewResponse(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    filters: dict
+    sort_by: Optional[str]
+    sort_order: Optional[str]
+    is_default: int
+    created_at: Optional[datetime]
+    updated_at: Optional[datetime]
+
+    class Config:
+        from_attributes = True
