@@ -48,13 +48,36 @@
                   <div class="detail-label">备注</div>
                   <div class="detail-notes-text">{{ getLogForStage(stage.key).notes }}</div>
                 </div>
-                <div v-if="getLogForStage(stage.key)?.photo_url" class="detail-photo">
-                  <el-image
-                    :src="getLogForStage(stage.key).photo_url"
-                    :preview-src-list="[getLogForStage(stage.key).photo_url]"
-                    fit="cover"
-                    class="photo-thumb"
-                  />
+                <div
+                  v-if="(getLogForStage(stage.key)?.photos && getLogForStage(stage.key).photos.length > 0) || getLogForStage(stage.key)?.photo_url"
+                  class="detail-photos"
+                >
+                  <div class="detail-label">照片 ({{ getPhotoCount(stage.key) }})</div>
+                  <div class="photo-grid-small">
+                    <el-image
+                      v-if="getLogForStage(stage.key)?.photo_url"
+                      :src="getLogForStage(stage.key).photo_url"
+                      :preview-src-list="buildPreviewList(stage.key)"
+                      :initial-index="0"
+                      fit="cover"
+                      class="photo-thumb-small"
+                      preview-teleported
+                    />
+                    <el-image
+                      v-for="(p, idx) in getLogForStage(stage.key)?.photos || []"
+                      :key="p.id || idx"
+                      :src="p.thumbnail_path || p.file_path"
+                      :preview-src-list="buildPreviewList(stage.key)"
+                      :initial-index="getLogForStage(stage.key)?.photo_url ? idx + 1 : idx"
+                      fit="cover"
+                      class="photo-thumb-small"
+                      preview-teleported
+                    >
+                      <template #error>
+                        <div class="image-error">加载失败</div>
+                      </template>
+                    </el-image>
+                  </div>
                 </div>
               </div>
               <el-empty v-else description="暂无记录" :image-size="50" />
@@ -129,6 +152,27 @@ const toggleExpand = (stageKey) => {
 }
 
 const formatTime = (val) => val ? dayjs(val).format('MM-DD HH:mm') : '—'
+
+const getPhotoCount = (stageKey) => {
+  const log = getLogForStage(stageKey)
+  if (!log) return 0
+  let count = log.photos ? log.photos.length : 0
+  if (log.photo_url) count += 1
+  return count
+}
+
+const buildPreviewList = (stageKey) => {
+  const log = getLogForStage(stageKey)
+  if (!log) return []
+  const list = []
+  if (log.photo_url) list.push(log.photo_url)
+  if (log.photos) {
+    for (const p of log.photos) {
+      list.push(p.file_path)
+    }
+  }
+  return list
+}
 </script>
 
 <style scoped>
@@ -322,15 +366,37 @@ const formatTime = (val) => val ? dayjs(val).format('MM-DD HH:mm') : '—'
   word-break: break-all;
 }
 
-.detail-photo {
-  display: flex;
-  justify-content: center;
+.detail-photos {
+  background: #faf3e7;
+  border-radius: 6px;
+  padding: 8px 10px;
 }
 
-.photo-thumb {
+.photo-grid-small {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.photo-thumb-small {
   width: 100%;
-  height: 120px;
-  border-radius: 6px;
+  height: 64px;
+  border-radius: 4px;
+  cursor: zoom-in;
+  background: #f0e6d6;
+}
+
+.image-error {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #c49a6c;
+  background: #f0e6d6;
+  border-radius: 4px;
 }
 
 .slide-enter-active,

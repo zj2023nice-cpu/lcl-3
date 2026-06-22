@@ -36,9 +36,9 @@ service.interceptors.response.use(
   }
 )
 
-export const get = (url, params) => service.get(url, { params })
-export const post = (url, data) => service.post(url, data)
-export const put = (url, data) => service.put(url, data)
-export const del = (url) => service.delete(url)
+export const get = (url, params, config = {}) => service.get(url, { params, ...config })
+export const post = (url, data, config = {}) => service.post(url, data, config)
+export const put = (url, data, config = {}) => service.put(url, data, config)
+export const del = (url, config = {}) => service.delete(url, config)
 
 export default service

@@ -1,9 +1,9 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 
 from pydantic import BaseModel
 
-from app.models.batch import BrewStageEnum
+from app.models.batch import BrewStageEnum, OcrStatusEnum
 
 
 class BrewLogEntryCreate(BaseModel):
@@ -13,6 +13,7 @@ class BrewLogEntryCreate(BaseModel):
     ph: Optional[float] = None
     notes: Optional[str] = None
     photo_url: Optional[str] = None
+    photo_ids: Optional[List[int]] = None
 
 
 class BrewLogEntryResponse(BaseModel):
@@ -25,9 +26,105 @@ class BrewLogEntryResponse(BaseModel):
     ph: Optional[float]
     notes: Optional[str]
     photo_url: Optional[str]
+    photos: Optional[list] = []
 
     class Config:
         from_attributes = True
+
+
+class GravityReadingBase(BaseModel):
+    raw_text: Optional[str] = None
+    extracted_gravity: Optional[float] = None
+    extracted_temperature: Optional[float] = None
+    extracted_ph: Optional[float] = None
+    confidence: Optional[float] = None
+
+
+class GravityReadingCreate(GravityReadingBase):
+    photo_id: int
+
+
+class GravityReadingUpdate(BaseModel):
+    extracted_gravity: Optional[float] = None
+    extracted_temperature: Optional[float] = None
+    extracted_ph: Optional[float] = None
+    correction_notes: Optional[str] = None
+
+
+class GravityReadingResponse(GravityReadingBase):
+    id: int
+    photo_id: int
+    is_corrected: bool
+    corrected_by: Optional[int] = None
+    corrected_at: Optional[datetime] = None
+    correction_notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class BrewPhotoBase(BaseModel):
+    batch_id: int
+    log_entry_id: Optional[int] = None
+    original_filename: str
+    stored_filename: str
+    file_path: str
+    thumbnail_path: Optional[str] = None
+    file_size: int
+    compressed_size: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    taken_at: Optional[datetime] = None
+    has_watermark: bool = False
+    ocr_status: Optional[str] = None
+
+
+class BrewPhotoCreate(BaseModel):
+    batch_id: int
+    log_entry_id: Optional[int] = None
+
+
+class BrewPhotoUpdate(BaseModel):
+    log_entry_id: Optional[int] = None
+    ocr_status: Optional[str] = None
+
+
+class BrewPhotoResponse(BaseModel):
+    id: int
+    batch_id: int
+    log_entry_id: Optional[int] = None
+    original_filename: str
+    stored_filename: str
+    file_path: str
+    thumbnail_path: Optional[str] = None
+    file_size: int
+    compressed_size: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    taken_at: Optional[datetime] = None
+    uploader_id: Optional[int] = None
+    has_watermark: bool
+    ocr_status: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    gravity_readings: List[GravityReadingResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class PhotoUploadResponse(BaseModel):
+    photos: List[BrewPhotoResponse]
+    failed: List[dict] = []
+
+
+class OcrResultResponse(BaseModel):
+    photo_id: int
+    status: str
+    gravity_reading: Optional[GravityReadingResponse] = None
+    error: Optional[str] = None
 
 
 class BatchCreate(BaseModel):
@@ -62,6 +159,7 @@ class BatchResponse(BaseModel):
 class BatchDetailResponse(BatchResponse):
     brew_logs: list[BrewLogEntryResponse] = []
     tasting_notes: list = []
+    photos: list = []
 
 
 class BatchListResponse(BaseModel):

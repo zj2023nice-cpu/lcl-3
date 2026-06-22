@@ -1,20 +1,71 @@
+import os
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_role
-from app.models import Batch, RecipeVersion, Recipe, User, RoleEnum, BrewLogEntry, AuditLog, BatchStatusEnum
+from app.core.config import settings
+from app.models import (
+    Batch, RecipeVersion, Recipe, User, RoleEnum, BrewLogEntry, AuditLog,
+    BatchStatusEnum, BrewPhoto, GravityReading, OcrStatusEnum,
+)
 from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchResponse, BatchDetailResponse,
     BrewLogEntryCreate, BrewLogEntryResponse, FermentationCurve, BatchCalculation,
-    BatchListResponse,
+    BatchListResponse, BrewPhotoResponse, GravityReadingResponse,
+    GravityReadingUpdate, PhotoUploadResponse, OcrResultResponse,
 )
 from app.services import batch_service
+from app.utils.file_upload import process_multiple_photos, process_brew_photo
+from app.utils.image_processor import perform_ocr
 
 router = APIRouter(prefix="/api/batches", tags=["batches"])
+
+
+def _photo_to_response(photo: BrewPhoto) -> BrewPhotoResponse:
+    readings = [
+        GravityReadingResponse.model_validate(r)
+        for r in (photo.gravity_readings or [])
+    ]
+    return BrewPhotoResponse(
+        id=photo.id,
+        batch_id=photo.batch_id,
+        log_entry_id=photo.log_entry_id,
+        original_filename=photo.original_filename,
+        stored_filename=photo.stored_filename,
+        file_path=photo.file_path,
+        thumbnail_path=photo.thumbnail_path,
+        file_size=photo.file_size,
+        compressed_size=photo.compressed_size,
+        width=photo.width,
+        height=photo.height,
+        taken_at=photo.taken_at,
+        uploader_id=photo.uploader_id,
+        has_watermark=photo.has_watermark,
+        ocr_status=photo.ocr_status.value if photo.ocr_status else None,
+        created_at=photo.created_at,
+        updated_at=photo.updated_at,
+        gravity_readings=readings,
+    )
+
+
+def _log_entry_to_response(entry: BrewLogEntry) -> BrewLogEntryResponse:
+    photos = [_photo_to_response(p) for p in (entry.photos or [])]
+    return BrewLogEntryResponse(
+        id=entry.id,
+        batch_id=entry.batch_id,
+        stage=entry.stage,
+        timestamp=entry.timestamp,
+        temperature=entry.temperature,
+        gravity=entry.gravity,
+        ph=entry.ph,
+        notes=entry.notes,
+        photo_url=entry.photo_url,
+        photos=photos,
+    )
 
 
 @router.post("/", response_model=BatchResponse)
@@ -133,7 +184,18 @@ def get_batch(
     result = batch_service.get_batch_with_logs(db, batch_id)
     if not result:
         raise HTTPException(status_code=404, detail="Batch not found")
-    return result
+    photos_q = db.query(BrewPhoto).options(
+        joinedload(BrewPhoto.gravity_readings),
+    ).filter(BrewPhoto.batch_id == batch_id).order_by(BrewPhoto.taken_at.desc().nullslast(), BrewPhoto.created_at.desc()).all()
+    photos_resp = [_photo_to_response(p) for p in photos_q]
+    data = result.model_dump()
+    data["photos"] = photos_resp
+    if "brew_logs" in data:
+        for i, log in enumerate(data["brew_logs"]):
+            log_id = log["id"]
+            log_photos = [p for p in photos_resp if p.log_entry_id == log_id]
+            data["brew_logs"][i]["photos"] = log_photos
+    return BatchDetailResponse(**data)
 
 
 @router.put("/{batch_id}", response_model=BatchResponse)
@@ -192,7 +254,19 @@ def add_brew_log(
     if current_user.role == RoleEnum.operator and batch.assigned_to != current_user.id:
         raise HTTPException(status_code=403, detail="Not assigned to this batch")
     entry = batch_service.add_brew_log(db, batch_id, body, current_user)
-    return BrewLogEntryResponse.model_validate(entry)
+    if body.photo_ids:
+        for pid in body.photo_ids:
+            photo = db.query(BrewPhoto).filter(
+                BrewPhoto.id == pid,
+                BrewPhoto.batch_id == batch_id,
+            ).first()
+            if photo:
+                photo.log_entry_id = entry.id
+        db.commit()
+    entry = db.query(BrewLogEntry).options(
+        joinedload(BrewLogEntry.photos).joinedload(BrewPhoto.gravity_readings),
+    ).filter(BrewLogEntry.id == entry.id).first()
+    return _log_entry_to_response(entry)
 
 
 @router.get("/{batch_id}/fermentation-curve", response_model=FermentationCurve)
@@ -230,3 +304,336 @@ def check_stalled(
         raise HTTPException(status_code=404, detail="Batch not found")
     stalled = batch_service.detect_stalled_fermentation(db, batch_id)
     return {"batch_id": batch_id, "stalled": stalled}
+
+
+@router.post("/{batch_id}/photos", response_model=PhotoUploadResponse)
+async def upload_photos(
+    batch_id: int,
+    files: List[UploadFile] = File(...),
+    apply_compression: bool = Form(True),
+    apply_watermark: bool = Form(True),
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin, RoleEnum.operator)),
+    db: Session = Depends(get_db),
+):
+    batch = db.query(Batch).filter(Batch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    if current_user.role == RoleEnum.operator and batch.assigned_to != current_user.id:
+        raise HTTPException(status_code=403, detail="Not assigned to this batch")
+    processed, failed = await process_multiple_photos(
+        files, batch_id, apply_compression, apply_watermark,
+    )
+    photos_out = []
+    for p in processed:
+        photo = BrewPhoto(
+            batch_id=batch_id,
+            log_entry_id=None,
+            original_filename=p["original_filename"],
+            stored_filename=p["stored_filename"],
+            file_path=p["file_path"],
+            thumbnail_path=p["thumbnail_path"],
+            file_size=p["file_size"],
+            compressed_size=p["compressed_size"],
+            width=p["width"],
+            height=p["height"],
+            taken_at=p["taken_at"],
+            uploader_id=current_user.id,
+            has_watermark=p["has_watermark"],
+            ocr_status=OcrStatusEnum.pending,
+        )
+        db.add(photo)
+        db.flush()
+        db.refresh(photo)
+        photos_out.append(_photo_to_response(photo))
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="upload_batch_photos",
+        target_type="batch",
+        target_id=batch_id,
+        details={"count": len(processed), "failed": len(failed)},
+    )
+    db.add(audit)
+    db.commit()
+    return PhotoUploadResponse(photos=photos_out, failed=failed)
+
+
+@router.get("/{batch_id}/photos", response_model=List[BrewPhotoResponse])
+def list_batch_photos(
+    batch_id: int,
+    unassigned_only: bool = Query(False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    batch = db.query(Batch).filter(Batch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    query = db.query(BrewPhoto).options(
+        joinedload(BrewPhoto.gravity_readings),
+    ).filter(BrewPhoto.batch_id == batch_id)
+    if unassigned_only:
+        query = query.filter(BrewPhoto.log_entry_id.is_(None))
+    photos = query.order_by(
+        BrewPhoto.taken_at.asc().nullslast(),
+        BrewPhoto.created_at.asc(),
+    ).all()
+    return [_photo_to_response(p) for p in photos]
+
+
+@router.get("/{batch_id}/photos/{photo_id}", response_model=BrewPhotoResponse)
+def get_photo(
+    batch_id: int,
+    photo_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    photo = db.query(BrewPhoto).options(
+        joinedload(BrewPhoto.gravity_readings),
+    ).filter(
+        BrewPhoto.id == photo_id,
+        BrewPhoto.batch_id == batch_id,
+    ).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return _photo_to_response(photo)
+
+
+@router.delete("/{batch_id}/photos/{photo_id}")
+def delete_photo(
+    batch_id: int,
+    photo_id: int,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    photo = db.query(BrewPhoto).filter(
+        BrewPhoto.id == photo_id,
+        BrewPhoto.batch_id == batch_id,
+    ).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    try:
+        if photo.file_path:
+            abs_path = photo.file_path.lstrip("/")
+            full_path = os.path.join(".", abs_path)
+            if os.path.exists(full_path):
+                os.remove(full_path)
+        if photo.thumbnail_path:
+            abs_thumb = photo.thumbnail_path.lstrip("/")
+            full_thumb = os.path.join(".", abs_thumb)
+            if os.path.exists(full_thumb):
+                os.remove(full_thumb)
+    except Exception:
+        pass
+    db.delete(photo)
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="delete_batch_photo",
+        target_type="batch",
+        target_id=batch_id,
+        details={"photo_id": photo_id},
+    )
+    db.add(audit)
+    db.commit()
+    return {"success": True}
+
+
+@router.delete("/{batch_id}/photos")
+def delete_batch_photos(
+    batch_id: int,
+    photo_ids: List[int] = Query(...),
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    batch = db.query(Batch).filter(Batch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    photos = db.query(BrewPhoto).filter(
+        BrewPhoto.id.in_(photo_ids),
+        BrewPhoto.batch_id == batch_id,
+    ).all()
+    deleted_count = 0
+    for photo in photos:
+        try:
+            if photo.file_path:
+                abs_path = photo.file_path.lstrip("/")
+                full_path = os.path.join(".", abs_path)
+                if os.path.exists(full_path):
+                    os.remove(full_path)
+            if photo.thumbnail_path:
+                abs_thumb = photo.thumbnail_path.lstrip("/")
+                full_thumb = os.path.join(".", abs_thumb)
+                if os.path.exists(full_thumb):
+                    os.remove(full_thumb)
+        except Exception:
+            pass
+        db.delete(photo)
+        deleted_count += 1
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="delete_batch_photos_bulk",
+        target_type="batch",
+        target_id=batch_id,
+        details={"photo_ids": photo_ids, "deleted_count": deleted_count},
+    )
+    db.add(audit)
+    db.commit()
+    return {"success": True, "deleted_count": deleted_count}
+
+
+@router.post("/{batch_id}/photos/ocr", response_model=List[OcrResultResponse])
+def run_ocr_on_photos(
+    batch_id: int,
+    photo_ids: Optional[List[int]] = None,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin, RoleEnum.operator)),
+    db: Session = Depends(get_db),
+):
+    batch = db.query(Batch).filter(Batch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    query = db.query(BrewPhoto).filter(BrewPhoto.batch_id == batch_id)
+    if photo_ids:
+        query = query.filter(BrewPhoto.id.in_(photo_ids))
+    photos = query.all()
+    if not photos:
+        raise HTTPException(status_code=404, detail="No photos found")
+    results = []
+    for photo in photos:
+        photo.ocr_status = OcrStatusEnum.processing
+        db.flush()
+        abs_path = photo.file_path.lstrip("/")
+        full_path = os.path.join(".", abs_path)
+        ocr_result = perform_ocr(full_path)
+        if ocr_result.get("success"):
+            photo.ocr_status = OcrStatusEnum.success
+            reading = GravityReading(
+                photo_id=photo.id,
+                raw_text=ocr_result.get("raw_text"),
+                extracted_gravity=ocr_result.get("gravity"),
+                extracted_temperature=ocr_result.get("temperature"),
+                extracted_ph=ocr_result.get("ph"),
+                confidence=ocr_result.get("confidence", 0.0),
+                is_corrected=False,
+            )
+            db.add(reading)
+            db.flush()
+            db.refresh(reading)
+            results.append(OcrResultResponse(
+                photo_id=photo.id,
+                status="success",
+                gravity_reading=GravityReadingResponse.model_validate(reading),
+            ))
+        else:
+            photo.ocr_status = OcrStatusEnum.failed
+            results.append(OcrResultResponse(
+                photo_id=photo.id,
+                status="failed",
+                error=ocr_result.get("error", "OCR failed"),
+            ))
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="run_ocr_photos",
+        target_type="batch",
+        target_id=batch_id,
+        details={"photo_ids": [p.id for p in photos], "success_count": len([r for r in results if r.status == "success"])},
+    )
+    db.add(audit)
+    db.commit()
+    return results
+
+
+@router.post("/{batch_id}/photos/{photo_id}/ocr", response_model=OcrResultResponse)
+def run_ocr_single_photo(
+    batch_id: int,
+    photo_id: int,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin, RoleEnum.operator)),
+    db: Session = Depends(get_db),
+):
+    photo = db.query(BrewPhoto).filter(
+        BrewPhoto.id == photo_id,
+        BrewPhoto.batch_id == batch_id,
+    ).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    photo.ocr_status = OcrStatusEnum.processing
+    db.flush()
+    abs_path = photo.file_path.lstrip("/")
+    full_path = os.path.join(".", abs_path)
+    ocr_result = perform_ocr(full_path)
+    if ocr_result.get("success"):
+        photo.ocr_status = OcrStatusEnum.success
+        reading = GravityReading(
+            photo_id=photo.id,
+            raw_text=ocr_result.get("raw_text"),
+            extracted_gravity=ocr_result.get("gravity"),
+            extracted_temperature=ocr_result.get("temperature"),
+            extracted_ph=ocr_result.get("ph"),
+            confidence=ocr_result.get("confidence", 0.0),
+            is_corrected=False,
+        )
+        db.add(reading)
+        db.flush()
+        db.refresh(reading)
+        db.commit()
+        return OcrResultResponse(
+            photo_id=photo.id,
+            status="success",
+            gravity_reading=GravityReadingResponse.model_validate(reading),
+        )
+    else:
+        photo.ocr_status = OcrStatusEnum.failed
+        db.commit()
+        return OcrResultResponse(
+            photo_id=photo.id,
+            status="failed",
+            error=ocr_result.get("error", "OCR failed"),
+        )
+
+
+@router.put("/{batch_id}/photos/{photo_id}/reading", response_model=GravityReadingResponse)
+def correct_gravity_reading(
+    batch_id: int,
+    photo_id: int,
+    body: GravityReadingUpdate,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    photo = db.query(BrewPhoto).filter(
+        BrewPhoto.id == photo_id,
+        BrewPhoto.batch_id == batch_id,
+    ).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    reading = db.query(GravityReading).filter(
+        GravityReading.photo_id == photo_id,
+    ).order_by(GravityReading.created_at.desc()).first()
+    if not reading:
+        reading = GravityReading(
+            photo_id=photo_id,
+            is_corrected=True,
+            corrected_by=current_user.id,
+            corrected_at=datetime.utcnow(),
+        )
+        db.add(reading)
+    else:
+        reading.is_corrected = True
+        reading.corrected_by = current_user.id
+        reading.corrected_at = datetime.utcnow()
+    if body.extracted_gravity is not None:
+        reading.extracted_gravity = body.extracted_gravity
+    if body.extracted_temperature is not None:
+        reading.extracted_temperature = body.extracted_temperature
+    if body.extracted_ph is not None:
+        reading.extracted_ph = body.extracted_ph
+    if body.correction_notes is not None:
+        reading.correction_notes = body.correction_notes
+    photo.ocr_status = OcrStatusEnum.corrected
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="correct_gravity_reading",
+        target_type="batch",
+        target_id=batch_id,
+        details={"photo_id": photo_id},
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(reading)
+    return GravityReadingResponse.model_validate(reading)
