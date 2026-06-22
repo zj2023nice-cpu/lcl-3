@@ -8,6 +8,8 @@ export const createBatch = (data) => post('/api/batches/', data)
 
 export const updateBatch = (id, data) => put(`/api/batches/${id}`, data)
 
+export const copyBatch = (id) => post(`/api/batches/${id}/copy`)
+
 export const addBrewLog = (id, data) => post(`/api/batches/${id}/logs`, data)
 
 export const getFermentationCurve = (id) => get(`/api/batches/${id}/fermentation-curve`)

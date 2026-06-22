@@ -70,6 +70,15 @@
         </el-select>
       </el-form-item>
 
+      <el-form-item label="备注">
+        <el-input
+          v-model="form.notes"
+          type="textarea"
+          :rows="3"
+          placeholder="输入备注信息（可选）"
+        />
+      </el-form-item>
+
       <el-alert
         v-if="selectedVersion"
         :closable="false"
@@ -132,6 +141,7 @@ const form = reactive({
   recipe_version_id: null,
   target_volume_liters: 50,
   assigned_to: null,
+  notes: '',
 })
 
 const rules = {
@@ -188,6 +198,7 @@ const handleSubmit = async () => {
       recipe_version_id: form.recipe_version_id,
       target_volume_liters: form.target_volume_liters,
       assigned_to: form.assigned_to || undefined,
+      notes: form.notes || undefined,
     })
     ElMessage.success('批次创建成功')
     emit('created', res)
@@ -205,6 +216,7 @@ const handleClose = () => {
   form.recipe_version_id = null
   form.target_volume_liters = 50
   form.assigned_to = null
+  form.notes = ''
   selectedVersion.value = null
   formRef.value?.resetFields()
 }

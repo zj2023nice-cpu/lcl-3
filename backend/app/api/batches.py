@@ -35,6 +35,34 @@ def create_batch(
         target_volume_liters=batch.target_volume_liters,
         status=batch.status.value,
         assigned_to=batch.assigned_to,
+        notes=batch.notes,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        recipe_name=recipe_name,
+    )
+
+
+@router.post("/{batch_id}/copy", response_model=BatchResponse)
+def copy_batch(
+    batch_id: int,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    batch = batch_service.copy_batch(db, batch_id, current_user)
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    recipe_name = None
+    rv = db.query(RecipeVersion).options(joinedload(RecipeVersion.recipe)).filter(RecipeVersion.id == batch.recipe_version_id).first()
+    if rv and rv.recipe:
+        recipe_name = rv.recipe.name
+    return BatchResponse(
+        id=batch.id,
+        recipe_version_id=batch.recipe_version_id,
+        batch_number=batch.batch_number,
+        target_volume_liters=batch.target_volume_liters,
+        status=batch.status.value,
+        assigned_to=batch.assigned_to,
+        notes=batch.notes,
         created_at=batch.created_at,
         updated_at=batch.updated_at,
         recipe_name=recipe_name,
@@ -86,6 +114,7 @@ def list_batches(
             target_volume_liters=b.target_volume_liters,
             status=b.status.value if b.status else "planned",
             assigned_to=b.assigned_to,
+            notes=b.notes,
             created_at=b.created_at,
             updated_at=b.updated_at,
             recipe_name=b.recipe_version.recipe.name if b.recipe_version and b.recipe_version.recipe else None,
@@ -125,8 +154,14 @@ def update_batch(
         batch = db.query(Batch).options(
             joinedload(Batch.recipe_version).joinedload(RecipeVersion.recipe)
         ).filter(Batch.id == batch_id).first()
+    changed = False
     if body.assigned_to is not None:
         batch.assigned_to = body.assigned_to
+        changed = True
+    if body.notes is not None:
+        batch.notes = body.notes
+        changed = True
+    if changed:
         db.commit()
         db.refresh(batch)
     return BatchResponse(
@@ -136,6 +171,7 @@ def update_batch(
         target_volume_liters=batch.target_volume_liters,
         status=batch.status.value if batch.status else "planned",
         assigned_to=batch.assigned_to,
+        notes=batch.notes,
         created_at=batch.created_at,
         updated_at=batch.updated_at,
         recipe_name=batch.recipe_version.recipe.name if batch.recipe_version and batch.recipe_version.recipe else None,

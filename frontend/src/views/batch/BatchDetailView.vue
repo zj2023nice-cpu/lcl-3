@@ -71,6 +71,25 @@
       </el-descriptions-item>
     </el-descriptions>
 
+    <div v-if="batch.notes || editMode" class="notes-section">
+      <div class="notes-header">
+        <span class="notes-title">备注信息</span>
+        <el-button v-if="!editMode && canEdit" link type="primary" @click="editMode = true">编辑</el-button>
+      </div>
+      <el-input
+        v-if="editMode"
+        v-model="editNotes"
+        type="textarea"
+        :rows="4"
+        placeholder="输入备注信息..."
+      />
+      <div v-else class="notes-content">{{ batch.notes || '暂无备注' }}</div>
+      <div v-if="editMode" class="notes-actions">
+        <el-button size="small" @click="cancelEditNotes">取消</el-button>
+        <el-button size="small" type="primary" :loading="savingNotes" @click="saveNotes">保存</el-button>
+      </div>
+    </div>
+
     <div v-if="metrics" class="metrics-section">
       <div class="calc-card metrics-card" :style="{ borderTopColor: '#8b5e3c' }">
         <div class="calc-label">糖化效率</div>
@@ -281,7 +300,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
@@ -297,9 +316,12 @@ import BrewTimeline from '@/components/batch/BrewTimeline.vue'
 import FermentationChart from '@/components/batch/FermentationChart.vue'
 import LogEntryForm from '@/components/batch/LogEntryForm.vue'
 import RecipeCalcPanel from '@/components/recipe/RecipeCalcPanel.vue'
+import { useUserStore } from '@/store/user'
+import { hasPermission, ROLES } from '@/utils/roles'
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
 
 const batchId = computed(() => route.params.id)
 const loading = ref(false)
@@ -314,6 +336,11 @@ const logFormVisible = ref(false)
 const stalledInfo = ref(null)
 const recipeVersionData = ref(null)
 const recipeCalculation = ref(null)
+
+const editMode = ref(false)
+const editNotes = ref('')
+const savingNotes = ref(false)
+const canEdit = computed(() => hasPermission(userStore.userRole, ROLES.brewer))
 
 const tastingDialogVisible = ref(false)
 const tastingSubmitting = ref(false)
@@ -478,9 +505,37 @@ const handleSubmitTasting = async () => {
   }
 }
 
+const saveNotes = async () => {
+  savingNotes.value = true
+  try {
+    const res = await updateBatch(batchId.value, { notes: editNotes.value })
+    batch.value = { ...batch.value, ...res }
+    editMode.value = false
+    ElMessage.success('备注已保存')
+  } catch {
+    ElMessage.error('保存失败')
+  } finally {
+    savingNotes.value = false
+  }
+}
+
+const cancelEditNotes = () => {
+  editMode.value = false
+  editNotes.value = batch.value.notes || ''
+}
+
+watch(editMode, (val) => {
+  if (val) {
+    editNotes.value = batch.value.notes || ''
+  }
+})
+
 onMounted(async () => {
   await fetchBatch()
   await Promise.all([fetchMetrics(), fetchFermentationCurve(), fetchTastingNotes()])
+  if (route.query.edit === '1') {
+    editMode.value = true
+  }
 })
 </script>
 
@@ -749,5 +804,43 @@ onMounted(async () => {
 
 :deep(.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell) {
   background: #faf3e7;
+}
+
+.notes-section {
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 8px rgba(93, 58, 26, 0.08);
+}
+
+.notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.notes-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #5d3a1a;
+}
+
+.notes-content {
+  font-size: 14px;
+  color: #5d3a1a;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  background: #faf3e7;
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+
+.notes-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 </style>

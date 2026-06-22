@@ -72,10 +72,11 @@
       <el-table-column prop="created_at" label="创建时间" width="180">
         <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="140" fixed="right">
+      <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click.stop="router.push(`/batches/${row.id}`)">详情</el-button>
           <el-button v-if="canCreate" link type="warning" @click.stop="handleEdit(row)">编辑</el-button>
+          <el-button v-if="canCreate" link type="success" @click.stop="handleCopy(row)">复制</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -103,9 +104,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
-import { getBatches } from '@/api/batch'
+import { getBatches, copyBatch } from '@/api/batch'
 import { useUserStore } from '@/store/user'
 import { hasPermission, ROLES } from '@/utils/roles'
 import BatchCreateDialog from '@/components/batch/BatchCreateDialog.vue'
@@ -169,6 +170,30 @@ const handleRowClick = (row) => {
 
 const handleEdit = (row) => {
   router.push(`/batches/${row.id}?edit=1`)
+}
+
+const handleCopy = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要复制批次「${row.batch_number}」吗？\n将创建一个新批次，包含相同的配方和基本信息，状态重置为「已计划」。`,
+      '复制批次',
+      {
+        confirmButtonText: '确定复制',
+        cancelButtonText: '取消',
+        type: 'info',
+      }
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await copyBatch(row.id)
+    ElMessage.success(`批次复制成功，新批次号：${res.batch_number}`)
+    fetchBatches()
+  } catch (e) {
+    const msg = e?.response?.data?.detail || '复制失败'
+    ElMessage.error(typeof msg === 'string' ? msg : '复制失败')
+  }
 }
 
 const handleBatchCreated = () => {

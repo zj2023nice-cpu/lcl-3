@@ -10,7 +10,7 @@ from app.schemas.batch import (
 )
 
 
-def create_batch(db: Session, data: BatchCreate, user) -> Batch:
+def _generate_batch_number(db: Session) -> str:
     year = datetime.utcnow().year
     prefix = f"B-{year}-"
     last_batch = db.query(Batch).filter(
@@ -22,13 +22,18 @@ def create_batch(db: Session, data: BatchCreate, user) -> Batch:
             next_num = int(last_batch.batch_number.split("-")[-1]) + 1
         except ValueError:
             next_num = 1
-    batch_number = f"{prefix}{next_num:03d}"
+    return f"{prefix}{next_num:03d}"
+
+
+def create_batch(db: Session, data: BatchCreate, user) -> Batch:
+    batch_number = _generate_batch_number(db)
     batch = Batch(
         recipe_version_id=data.recipe_version_id,
         batch_number=batch_number,
         target_volume_liters=data.target_volume_liters,
         status=BatchStatusEnum.planned,
         assigned_to=data.assigned_to,
+        notes=data.notes,
     )
     db.add(batch)
     db.flush()
@@ -43,6 +48,38 @@ def create_batch(db: Session, data: BatchCreate, user) -> Batch:
     db.commit()
     db.refresh(batch)
     return batch
+
+
+def copy_batch(db: Session, source_batch_id: int, user) -> Optional[Batch]:
+    source = db.query(Batch).filter(Batch.id == source_batch_id).first()
+    if not source:
+        return None
+    batch_number = _generate_batch_number(db)
+    new_batch = Batch(
+        recipe_version_id=source.recipe_version_id,
+        batch_number=batch_number,
+        target_volume_liters=source.target_volume_liters,
+        status=BatchStatusEnum.planned,
+        assigned_to=source.assigned_to,
+        notes=source.notes,
+    )
+    db.add(new_batch)
+    db.flush()
+    audit = AuditLog(
+        user_id=user.id,
+        action="copy_batch",
+        target_type="batch",
+        target_id=new_batch.id,
+        details={
+            "batch_number": batch_number,
+            "source_batch_id": source_batch_id,
+            "source_batch_number": source.batch_number,
+        },
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(new_batch)
+    return new_batch
 
 
 def get_batch_with_logs(db: Session, batch_id: int) -> Optional[BatchDetailResponse]:
@@ -77,6 +114,7 @@ def get_batch_with_logs(db: Session, batch_id: int) -> Optional[BatchDetailRespo
         target_volume_liters=batch.target_volume_liters,
         status=batch.status.value if batch.status else "planned",
         assigned_to=batch.assigned_to,
+        notes=batch.notes,
         created_at=batch.created_at,
         updated_at=batch.updated_at,
         recipe_name=recipe_name,

@@ -40,6 +40,7 @@ class Batch(Base):
     target_volume_liters = Column(Float, nullable=False)
     status = Column(Enum(BatchStatusEnum), nullable=False, default=BatchStatusEnum.planned)
     assigned_to = Column(Integer, ForeignKey("users.id"), nullable=True)
+    notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

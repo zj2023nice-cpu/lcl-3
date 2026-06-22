@@ -34,11 +34,13 @@ class BatchCreate(BaseModel):
     recipe_version_id: int
     target_volume_liters: float
     assigned_to: Optional[int] = None
+    notes: Optional[str] = None
 
 
 class BatchUpdate(BaseModel):
     status: Optional[str] = None
     assigned_to: Optional[int] = None
+    notes: Optional[str] = None
 
 
 class BatchResponse(BaseModel):
@@ -48,6 +50,7 @@ class BatchResponse(BaseModel):
     target_volume_liters: float
     status: str
     assigned_to: Optional[int]
+    notes: Optional[str] = None
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
     recipe_name: Optional[str] = None
