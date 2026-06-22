@@ -139,6 +139,9 @@ class OcrStatusResponse(BaseModel):
 class BatchCreate(BaseModel):
     recipe_version_id: int
     target_volume_liters: float
+    equipment_id: Optional[int] = None
+    scheduled_start: Optional[datetime] = None
+    scheduled_end: Optional[datetime] = None
     assigned_to: Optional[int] = None
     notes: Optional[str] = None
 
@@ -152,14 +155,18 @@ class BatchUpdate(BaseModel):
 class BatchResponse(BaseModel):
     id: int
     recipe_version_id: int
+    equipment_id: Optional[int] = None
     batch_number: str
     target_volume_liters: float
     status: str
+    scheduled_start: Optional[datetime] = None
+    scheduled_end: Optional[datetime] = None
     assigned_to: Optional[int]
     notes: Optional[str] = None
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
     recipe_name: Optional[str] = None
+    equipment_name: Optional[str] = None
 
     class Config:
         from_attributes = True

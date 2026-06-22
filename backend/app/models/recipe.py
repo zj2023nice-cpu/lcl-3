@@ -38,6 +38,8 @@ class RecipeVersion(Base):
     recipe_id = Column(Integer, ForeignKey("recipes.id"), nullable=False)
     version_number = Column(Integer, nullable=False)
     target_volume_liters = Column(Float, nullable=False)
+    fermentation_days = Column(Integer, nullable=True, default=14)
+    conditioning_days = Column(Integer, nullable=True, default=7)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

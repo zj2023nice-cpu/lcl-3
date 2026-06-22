@@ -6,6 +6,7 @@ from app.models.inventory import InventoryItem, InventoryTypeEnum, InventoryHist
 from app.models.tasting import TastingNote
 from app.models.audit import AuditLog
 from app.models.login_attempt import LoginAttempt
+from app.models.equipment import Equipment, EquipmentTypeEnum, EquipmentStatusEnum
 
 __all__ = [
     "User",
@@ -25,6 +26,9 @@ __all__ = [
     "BrewPhoto",
     "GravityReading",
     "OcrStatusEnum",
+    "Equipment",
+    "EquipmentTypeEnum",
+    "EquipmentStatusEnum",
     "InventoryItem",
     "InventoryTypeEnum",
     "InventoryHistory",

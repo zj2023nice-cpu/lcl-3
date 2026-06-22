@@ -44,3 +44,15 @@ export const runOcrSinglePhoto = (batchId, photoId) =>
 
 export const correctGravityReading = (batchId, photoId, data) =>
   put(`/api/batches/${batchId}/photos/${photoId}/reading`, data)
+
+export const checkSchedule = (data) => post('/api/batches/schedule/check', data)
+
+export const getGanttChart = (params) => get('/api/batches/schedule/gantt', params)
+
+export const getCapacityForecast = (params) => get('/api/batches/schedule/capacity-forecast', params)
+
+export const getEquipment = (params) => get('/api/batches/equipment', params)
+
+export const getEquipmentSchedule = (equipmentId) => get(`/api/batches/equipment/${equipmentId}/schedule`)
+
+export const updateBatchSchedule = (batchId, data) => put(`/api/batches/${batchId}/schedule`, data)

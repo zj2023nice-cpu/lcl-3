@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.models import (
     Batch, RecipeVersion, Recipe, User, RoleEnum, BrewLogEntry, AuditLog,
     BatchStatusEnum, BrewPhoto, GravityReading, OcrStatusEnum,
+    Equipment, EquipmentTypeEnum, EquipmentStatusEnum,
 )
 from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchResponse, BatchDetailResponse,
@@ -18,7 +19,11 @@ from app.schemas.batch import (
     BatchListResponse, BrewPhotoResponse, GravityReadingResponse,
     GravityReadingUpdate, PhotoUploadResponse, OcrResultResponse, OcrStatusResponse,
 )
-from app.services import batch_service
+from app.schemas.scheduling import (
+    ScheduleCheckRequest, ScheduleRecommendation, GanttChartData,
+    CapacityForecast, EquipmentScheduleResponse, BatchScheduleUpdate,
+)
+from app.services import batch_service, scheduling_service
 from app.utils.file_upload import process_multiple_photos, process_brew_photo
 from app.utils.image_processor import perform_ocr, get_ocr_status, is_ocr_available
 
@@ -83,20 +88,27 @@ def create_batch(
 ):
     batch = batch_service.create_batch(db, body, current_user)
     recipe_name = None
+    equipment_name = None
     rv = db.query(RecipeVersion).options(joinedload(RecipeVersion.recipe)).filter(RecipeVersion.id == batch.recipe_version_id).first()
     if rv and rv.recipe:
         recipe_name = rv.recipe.name
+    if batch.equipment:
+        equipment_name = batch.equipment.name
     return BatchResponse(
         id=batch.id,
         recipe_version_id=batch.recipe_version_id,
+        equipment_id=batch.equipment_id,
         batch_number=batch.batch_number,
         target_volume_liters=batch.target_volume_liters,
         status=batch.status.value,
+        scheduled_start=batch.scheduled_start,
+        scheduled_end=batch.scheduled_end,
         assigned_to=batch.assigned_to,
         notes=batch.notes,
         created_at=batch.created_at,
         updated_at=batch.updated_at,
         recipe_name=recipe_name,
+        equipment_name=equipment_name,
     )
 
 
@@ -138,7 +150,8 @@ def list_batches(
     db: Session = Depends(get_db),
 ):
     query = db.query(Batch).options(
-        joinedload(Batch.recipe_version).joinedload(RecipeVersion.recipe)
+        joinedload(Batch.recipe_version).joinedload(RecipeVersion.recipe),
+        joinedload(Batch.equipment),
     )
     if current_user.role != RoleEnum.super_admin:
         if not current_user.brewery_id:
@@ -168,14 +181,18 @@ def list_batches(
         BatchResponse(
             id=b.id,
             recipe_version_id=b.recipe_version_id,
+            equipment_id=b.equipment_id,
             batch_number=b.batch_number,
             target_volume_liters=b.target_volume_liters,
             status=b.status.value if b.status else "planned",
+            scheduled_start=b.scheduled_start,
+            scheduled_end=b.scheduled_end,
             assigned_to=b.assigned_to,
             notes=b.notes,
             created_at=b.created_at,
             updated_at=b.updated_at,
             recipe_name=b.recipe_version.recipe.name if b.recipe_version and b.recipe_version.recipe else None,
+            equipment_name=b.equipment.name if b.equipment else None,
         )
         for b in batches
     ]
@@ -646,3 +663,125 @@ def correct_gravity_reading(
     db.commit()
     db.refresh(reading)
     return GravityReadingResponse.model_validate(reading)
+
+
+@router.post("/schedule/check", response_model=ScheduleRecommendation)
+def check_schedule(
+    body: ScheduleCheckRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return scheduling_service.get_schedule_recommendation(db, body, current_user)
+
+
+@router.get("/schedule/gantt", response_model=GanttChartData)
+def get_gantt_chart(
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    start_dt = None
+    end_dt = None
+    if start_date:
+        try:
+            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        except ValueError:
+            pass
+    if end_date:
+        try:
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+        except ValueError:
+            pass
+    return scheduling_service.get_gantt_chart_data(db, current_user, start_dt, end_dt)
+
+
+@router.get("/schedule/capacity-forecast", response_model=CapacityForecast)
+def get_capacity_forecast(
+    forecast_days: int = Query(7, ge=1, le=30),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return scheduling_service.get_capacity_forecast(db, current_user, forecast_days)
+
+
+@router.get("/equipment", response_model=list)
+def list_equipment(
+    type: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Equipment).filter(Equipment.is_active == True)
+    if current_user.role != RoleEnum.super_admin:
+        if not current_user.brewery_id:
+            query = query.filter(Equipment.brewery_id == current_user.brewery_id)
+    if type:
+        try:
+            type_enum = EquipmentTypeEnum(type)
+            query = query.filter(Equipment.type == type_enum)
+        except ValueError:
+            pass
+    equipment_list = query.order_by(Equipment.type, Equipment.name).all()
+    return [
+        {
+            "id": eq.id,
+            "name": eq.name,
+            "type": eq.type.value,
+            "capacity_liters": eq.capacity_liters,
+            "status": eq.status.value,
+            "location": eq.location,
+            "description": eq.description,
+            "is_active": eq.is_active,
+            "created_at": eq.created_at,
+        }
+        for eq in equipment_list
+    ]
+
+
+@router.get("/equipment/{equipment_id}/schedule", response_model=EquipmentScheduleResponse)
+def get_equipment_schedule_api(
+    equipment_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    result = scheduling_service.get_equipment_schedule(db, equipment_id, current_user)
+    if not result:
+        raise HTTPException(status_code=404, detail="Equipment not found")
+    return result
+
+
+@router.put("/{batch_id}/schedule", response_model=BatchResponse)
+def update_batch_schedule(
+    batch_id: int,
+    body: BatchScheduleUpdate,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    batch = scheduling_service.update_batch_schedule(
+        db, batch_id, body.equipment_id, body.scheduled_start, body.scheduled_end, current_user
+    )
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    recipe_name = None
+    equipment_name = None
+    rv = db.query(RecipeVersion).options(joinedload(RecipeVersion.recipe)).filter(RecipeVersion.id == batch.recipe_version_id).first()
+    if rv and rv.recipe:
+        recipe_name = rv.recipe.name
+    if batch.equipment:
+        equipment_name = batch.equipment.name
+    return BatchResponse(
+        id=batch.id,
+        recipe_version_id=batch.recipe_version_id,
+        equipment_id=batch.equipment_id,
+        batch_number=batch.batch_number,
+        target_volume_liters=batch.target_volume_liters,
+        status=batch.status.value if batch.status else "planned",
+        scheduled_start=batch.scheduled_start,
+        scheduled_end=batch.scheduled_end,
+        assigned_to=batch.assigned_to,
+        notes=batch.notes,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        recipe_name=recipe_name,
+        equipment_name=equipment_name,
+    )

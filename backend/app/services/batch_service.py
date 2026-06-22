@@ -3,7 +3,10 @@ from typing import Optional
 
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Batch, BatchStatusEnum, BrewLogEntry, BrewStageEnum, AuditLog, RecipeVersion
+from app.models import (
+    Batch, BatchStatusEnum, BrewLogEntry, BrewStageEnum, AuditLog, RecipeVersion,
+    Equipment, EquipmentStatusEnum,
+)
 from app.schemas.batch import (
     BatchCreate, BatchDetailResponse, BatchResponse, BrewLogEntryCreate,
     BrewLogEntryResponse, FermentationCurve, FermentationDataPoint, BatchCalculation,
@@ -27,11 +30,29 @@ def _generate_batch_number(db: Session) -> str:
 
 def create_batch(db: Session, data: BatchCreate, user) -> Batch:
     batch_number = _generate_batch_number(db)
+
+    scheduled_start = getattr(data, 'scheduled_start', None)
+    scheduled_end = getattr(data, 'scheduled_end', None)
+    equipment_id = getattr(data, 'equipment_id', None)
+
+    if scheduled_start and not scheduled_end:
+        rv = db.query(RecipeVersion).filter(
+            RecipeVersion.id == data.recipe_version_id
+        ).first()
+        if rv:
+            fermentation_days = rv.fermentation_days or 14
+            conditioning_days = rv.conditioning_days or 7
+            total_days = fermentation_days + conditioning_days
+            scheduled_end = scheduled_start + timedelta(days=total_days) + timedelta(hours=4)
+
     batch = Batch(
         recipe_version_id=data.recipe_version_id,
+        equipment_id=equipment_id,
         batch_number=batch_number,
         target_volume_liters=data.target_volume_liters,
         status=BatchStatusEnum.planned,
+        scheduled_start=scheduled_start,
+        scheduled_end=scheduled_end,
         assigned_to=data.assigned_to,
         notes=data.notes,
     )
@@ -42,7 +63,12 @@ def create_batch(db: Session, data: BatchCreate, user) -> Batch:
         action="create_batch",
         target_type="batch",
         target_id=batch.id,
-        details={"batch_number": batch_number},
+        details={
+            "batch_number": batch_number,
+            "equipment_id": equipment_id,
+            "scheduled_start": scheduled_start.isoformat() if scheduled_start else None,
+            "scheduled_end": scheduled_end.isoformat() if scheduled_end else None,
+        },
     )
     db.add(audit)
     db.commit()
