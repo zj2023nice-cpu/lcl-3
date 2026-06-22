@@ -713,8 +713,10 @@ def list_equipment(
 ):
     query = db.query(Equipment).filter(Equipment.is_active == True)
     if current_user.role != RoleEnum.super_admin:
-        if not current_user.brewery_id:
+        if current_user.brewery_id:
             query = query.filter(Equipment.brewery_id == current_user.brewery_id)
+        else:
+            return []
     if type:
         try:
             type_enum = EquipmentTypeEnum(type)

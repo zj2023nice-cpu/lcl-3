@@ -465,10 +465,17 @@ def get_capacity_forecast(
                 and _check_time_overlap(day_start, day_end, b.scheduled_start, b.scheduled_end)
             ]
 
-            used_capacity = sum(
-                b.target_volume_liters for b in day_batches
-            )
-            utilization = (used_capacity / equipment.capacity_liters) * 100 if equipment.capacity_liters > 0 else 0
+            occupied_hours = 0.0
+            max_batch_capacity = 0.0
+            for batch in day_batches:
+                overlap_start = max(day_start, batch.scheduled_start)
+                overlap_end = min(day_end, batch.scheduled_end)
+                overlap_hours = (overlap_end - overlap_start).total_seconds() / 3600
+                occupied_hours += overlap_hours
+                if batch.target_volume_liters > max_batch_capacity:
+                    max_batch_capacity = batch.target_volume_liters
+
+            utilization = (occupied_hours / 24.0) * 100
             utilization = min(100, utilization)
 
             is_bottleneck = utilization >= BOTTLENECK_THRESHOLD
@@ -481,7 +488,7 @@ def get_capacity_forecast(
                 utilization_percent=round(utilization, 1),
                 scheduled_batches=len(day_batches),
                 total_capacity_liters=equipment.capacity_liters,
-                used_capacity_liters=round(used_capacity, 1),
+                used_capacity_liters=round(max_batch_capacity, 1),
                 is_bottleneck=is_bottleneck,
             )
             bottlenecks.append(bottleneck)
