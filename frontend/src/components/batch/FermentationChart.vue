@@ -74,6 +74,99 @@ const abvInfo = computed(() => {
   return { og, fg, abv, attenuation }
 })
 
+const recentPointsForPrediction = computed(() => {
+  const points = sortedPoints.value
+  if (points.length < 2) return []
+  const lastDate = dayjs(points[points.length - 1].date)
+  const threeDaysAgo = lastDate.subtract(3, 'day')
+  const recent = points.filter(p => dayjs(p.date).isAfter(threeDaysAgo))
+  if (recent.length < 2) {
+    return points.slice(-Math.min(5, points.length))
+  }
+  return recent
+})
+
+const predictionData = computed(() => {
+  const points = recentPointsForPrediction.value
+  if (points.length < 2) return null
+
+  const n = points.length
+  let sumX = 0
+  let sumY = 0
+  let sumXY = 0
+  let sumXX = 0
+
+  const baseTime = dayjs(points[0].date).valueOf()
+
+  for (const p of points) {
+    const x = (dayjs(p.date).valueOf() - baseTime) / (1000 * 60 * 60 * 24)
+    const y = p.gravity
+    sumX += x
+    sumY += y
+    sumXY += x * y
+    sumXX += x * x
+  }
+
+  const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX)
+  const intercept = (sumY - slope * sumX) / n
+
+  const lastDate = dayjs(points[points.length - 1].date)
+  const lastGravity = points[points.length - 1].gravity
+
+  const forecastPoints = []
+  for (let i = 1; i <= 3; i++) {
+    const forecastDate = lastDate.add(i, 'day')
+    const daysFromBase = (forecastDate.valueOf() - baseTime) / (1000 * 60 * 60 * 24)
+    let forecastGravity = intercept + slope * daysFromBase
+
+    if (forecastGravity < 1.000) forecastGravity = 1.000
+    if (forecastGravity > lastGravity) forecastGravity = lastGravity
+
+    forecastPoints.push({
+      date: forecastDate.valueOf(),
+      gravity: forecastGravity,
+      dayOffset: i,
+    })
+  }
+
+  const firstDate = dayjs(points[0].date)
+  const lastPointDate = dayjs(points[points.length - 1].date)
+  const daysSpan = lastPointDate.diff(firstDate, 'day', true)
+  const gravityChange = lastGravity - points[0].gravity
+  const dailyChange = daysSpan > 0 ? gravityChange / daysSpan : 0
+
+  return {
+    forecastPoints,
+    slope,
+    intercept,
+    dailyChange,
+    usedPoints: points.length,
+    startDate: points[0].date,
+    endDate: points[points.length - 1].date,
+    startGravity: points[0].gravity,
+    endGravity: lastGravity,
+  }
+})
+
+const predictionLineData = computed(() => {
+  if (!predictionData.value) return []
+  const lastActual = sortedPoints.value[sortedPoints.value.length - 1]
+  const points = [
+    {
+      name: dayjs(lastActual.date).format('MM-DD HH:mm'),
+      value: [dayjs(lastActual.date).valueOf(), lastActual.gravity],
+      isPrediction: false,
+    },
+    ...predictionData.value.forecastPoints.map(p => ({
+      name: dayjs(p.date).format('MM-DD HH:mm'),
+      value: [p.date, p.gravity],
+      isPrediction: true,
+      dayOffset: p.dayOffset,
+    })),
+  ]
+  return points
+})
+
 const chartOption = computed(() => {
   const data = sortedPoints.value.map(p => ({
     name: dayjs(p.date).format('MM-DD HH:mm'),
@@ -110,12 +203,52 @@ const chartOption = computed(() => {
         color: '#5d3a1a',
       },
       formatter: (params) => {
-        const p = params[0]
-        if (!p) return ''
-        const date = dayjs(p.value[0]).format('YYYY-MM-DD HH:mm')
-        const gravity = p.value[1]?.toFixed(3)
-        return `<div style="font-weight:600;margin-bottom:4px">${date}</div>
-                <div>比重: <span style="font-weight:700;color:#8b5e3c">${gravity}</span> SG</div>`
+        if (!params || params.length === 0) return ''
+
+        const actualParam = params.find(p => p.seriesName === '发酵曲线')
+        const predParam = params.find(p => p.seriesName === '趋势预测')
+
+        const date = dayjs(params[0].value[0]).format('YYYY-MM-DD HH:mm')
+
+        let html = `<div style="font-weight:600;margin-bottom:6px">${date}</div>`
+
+        if (actualParam) {
+          const gravity = actualParam.value[1]?.toFixed(3)
+          html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+            <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#8b5e3c"></span>
+            <span>实际比重: <span style="font-weight:700;color:#8b5e3c">${gravity}</span> SG</span>
+          </div>`
+        }
+
+        if (predParam && predParam.data?.isPrediction) {
+          const gravity = predParam.value[1]?.toFixed(3)
+          const dayOffset = predParam.data.dayOffset
+          html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+            <span style="display:inline-block;width:14px;height:2px;border-top:2px dashed #c49a6c;vertical-align:middle"></span>
+            <span>预测比重 (第${dayOffset}天): <span style="font-weight:700;color:#a67c52">${gravity}</span> SG</span>
+          </div>`
+        }
+
+        if (predictionData.value) {
+          const { dailyChange, usedPoints, startGravity, endGravity, forecastPoints } = predictionData.value
+          const changeStr = dailyChange < 0 ? dailyChange.toFixed(4) : '+' + dailyChange.toFixed(4)
+          html += `<div style="border-top:1px solid #f0dfc8;padding-top:6px;margin-top:4px;font-size:12px;color:#7a4f2e">
+            <div style="margin-bottom:4px;font-weight:600;color:#8b5e3c">📈 趋势预测依据</div>
+            <div style="margin-bottom:2px">• 基于最近 <strong>${usedPoints}</strong> 个数据点线性回归</div>
+            <div style="margin-bottom:2px">• 日均变化: <span style="color:${dailyChange < 0 ? '#67c23a' : '#f56c6c'};font-weight:600">${changeStr}</span> SG/天</div>
+            <div style="margin-bottom:2px">• 起始: ${startGravity?.toFixed(3)} → 最新: ${endGravity?.toFixed(3)}</div>
+            <div style="margin:4px 0 2px;color:#8b5e3c;font-weight:500">未来三天预测:</div>
+            <div style="margin-left:8px">`
+          forecastPoints.forEach((p, i) => {
+            const dayLabel = dayjs(p.date).format('MM-DD')
+            html += `<div>• ${dayLabel}: <strong>${p.gravity.toFixed(3)}</strong> SG</div>`
+          })
+          html += `</div>
+            <div style="margin-top:6px;color:#a67c52;font-style:italic;font-size:11px">* 预测仅供参考，实际发酵可能受温度、酵母活性等因素影响</div>
+          </div>`
+        }
+
+        return html
       },
     },
     xAxis: {
@@ -200,7 +333,27 @@ const chartOption = computed(() => {
           ],
         } : undefined,
       },
-    ],
+      predictionLineData.value.length > 0 ? {
+        name: '趋势预测',
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 7,
+        lineStyle: {
+          width: 2.5,
+          color: '#c49a6c',
+          type: 'dashed',
+          dashOffset: 0,
+        },
+        itemStyle: {
+          color: '#fff',
+          borderColor: '#c49a6c',
+          borderWidth: 2,
+        },
+        data: predictionLineData.value,
+        z: 10,
+      } : undefined,
+    ].filter(Boolean),
   }
 })
 </script>
