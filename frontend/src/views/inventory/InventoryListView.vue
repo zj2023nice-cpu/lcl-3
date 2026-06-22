@@ -2,15 +2,21 @@
   <div class="inventory-list">
     <div class="page-header">
       <h2 class="page-title">原料库存</h2>
-      <el-button
-        v-if="canCreate"
-        type="primary"
-        min-height="44px"
-        @click="openCreateDialog"
-      >
-        <el-icon><Plus /></el-icon>
-        新建原料
-      </el-button>
+      <div class="header-actions">
+        <el-button @click="goHistory">
+          <el-icon><List /></el-icon>
+          出入库记录
+        </el-button>
+        <el-button
+          v-if="canCreate"
+          type="primary"
+          min-height="44px"
+          @click="openCreateDialog"
+        >
+          <el-icon><Plus /></el-icon>
+          新建原料
+        </el-button>
+      </div>
     </div>
 
     <div v-if="stockAlerts.length > 0" class="alert-area">
@@ -44,7 +50,7 @@
           <span class="type-icon">{{ typeIcon(row.type) }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="name" label="名称" min-width="160" />
+      <el-table-column prop="name" label="名称" min-width="140" />
       <el-table-column label="数量" width="130" align="right">
         <template #default="{ row }">
           <span :class="{ 'low-stock': isLowStock(row) }">
@@ -86,24 +92,13 @@
           <el-tag v-else type="success" size="small">正常</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="280" fixed="right">
         <template #default="{ row }">
-          <el-button
-            v-if="canCreate"
-            link
-            type="primary"
-            @click="openEditDialog(row)"
-          >
-            编辑
-          </el-button>
-          <el-button
-            v-if="canCreate"
-            link
-            type="warning"
-            @click="openAdjustDialog(row)"
-          >
-            调整数量
-          </el-button>
+          <el-button v-if="canCreate" link type="success" @click="openStockInDialog(row)">入库</el-button>
+          <el-button v-if="canCreate" link type="danger" @click="openStockOutDialog(row)">出库</el-button>
+          <el-button v-if="canCreate" link type="info" @click="openCheckDialog(row)">盘点</el-button>
+          <el-button v-if="canCreate" link type="warning" @click="openAdjustDialog(row)">调整</el-button>
+          <el-button link type="primary" @click="goItemHistory(row)">记录</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -173,11 +168,91 @@
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="adjustDialogVisible"
-      title="调整数量"
-      width="400px"
-    >
+    <el-dialog v-model="stockInDialogVisible" title="入库" width="480px">
+      <el-form :model="stockInData" :rules="stockOpRules" ref="stockInFormRef" label-width="100px">
+        <el-form-item label="原料">
+          <span>{{ operatingItem?.name }}（当前 {{ operatingItem?.quantity }} {{ operatingItem?.unit }}）</span>
+        </el-form-item>
+        <el-form-item label="入库数量" prop="quantity">
+          <el-input-number v-model="stockInData.quantity" :min="0.01" :precision="2" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="单位成本" prop="unit_cost">
+          <el-input-number v-model="stockInData.unit_cost" :min="0" :precision="2" style="width: 100%" placeholder="元" />
+        </el-form-item>
+        <el-form-item label="经办人" prop="handler">
+          <el-input v-model="stockInData.handler" />
+        </el-form-item>
+        <el-form-item label="原因" prop="reason">
+          <el-input v-model="stockInData.reason" placeholder="如：采购入库、退货入库等" />
+        </el-form-item>
+        <el-form-item label="关联批次">
+          <el-input v-model="stockInData.batch_id" placeholder="批次ID（可选）" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="stockInData.notes" type="textarea" :rows="2" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="stockInDialogVisible = false">取消</el-button>
+        <el-button type="success" min-height="44px" @click="submitStockIn">确认入库</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="stockOutDialogVisible" title="出库" width="480px">
+      <el-form :model="stockOutData" :rules="stockOpRules" ref="stockOutFormRef" label-width="100px">
+        <el-form-item label="原料">
+          <span>{{ operatingItem?.name }}（当前 {{ operatingItem?.quantity }} {{ operatingItem?.unit }}）</span>
+        </el-form-item>
+        <el-form-item label="出库数量" prop="quantity">
+          <el-input-number v-model="stockOutData.quantity" :min="0.01" :precision="2" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="经办人" prop="handler">
+          <el-input v-model="stockOutData.handler" />
+        </el-form-item>
+        <el-form-item label="原因" prop="reason">
+          <el-input v-model="stockOutData.reason" placeholder="如：生产领用、损耗等" />
+        </el-form-item>
+        <el-form-item label="关联批次">
+          <el-input v-model="stockOutData.batch_id" placeholder="批次ID（可选）" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="stockOutData.notes" type="textarea" :rows="2" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="stockOutDialogVisible = false">取消</el-button>
+        <el-button type="danger" min-height="44px" @click="submitStockOut">确认出库</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="checkDialogVisible" title="库存盘点" width="480px">
+      <el-form :model="checkData" :rules="checkRules" ref="checkFormRef" label-width="100px">
+        <el-form-item label="原料">
+          <span>{{ operatingItem?.name }}</span>
+        </el-form-item>
+        <el-form-item label="系统数量">
+          <span>{{ operatingItem?.quantity }} {{ operatingItem?.unit }}</span>
+        </el-form-item>
+        <el-form-item label="实际数量" prop="actual_quantity">
+          <el-input-number v-model="checkData.actual_quantity" :min="0" :precision="2" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="经办人" prop="handler">
+          <el-input v-model="checkData.handler" />
+        </el-form-item>
+        <el-form-item label="盘点原因">
+          <el-input v-model="checkData.reason" placeholder="如：月度盘点等" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="checkData.notes" type="textarea" :rows="2" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="checkDialogVisible = false">取消</el-button>
+        <el-button type="primary" min-height="44px" @click="submitCheck">确认盘点</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="adjustDialogVisible" title="调整数量" width="480px">
       <el-form :model="adjustData" :rules="adjustRules" ref="adjustFormRef" label-width="100px">
         <el-form-item label="当前数量">
           <span>{{ adjustingItem?.quantity }} {{ adjustingItem?.unit }}</span>
@@ -192,6 +267,12 @@
         <el-form-item label="数量" prop="amount">
           <el-input-number v-model="adjustData.amount" :min="0" :precision="2" style="width: 100%" />
         </el-form-item>
+        <el-form-item label="经办人" prop="handler">
+          <el-input v-model="adjustData.handler" />
+        </el-form-item>
+        <el-form-item label="调整原因" prop="reason">
+          <el-input v-model="adjustData.reason" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="adjustDialogVisible = false">取消</el-button>
@@ -203,13 +284,15 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, List } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { getItems, createItem, updateItem, getStockAlerts } from '@/api/inventory'
+import { getItems, createItem, updateItem, getStockAlerts, stockIn, stockOut, inventoryCheck } from '@/api/inventory'
 import { useUserStore } from '@/store/user'
 import { hasPermission, ROLES } from '@/utils/roles'
 
+const router = useRouter()
 const userStore = useUserStore()
 const canCreate = computed(() => hasPermission(userStore.userRole, ROLES.brewer))
 
@@ -245,12 +328,35 @@ const formRules = {
   unit: [{ required: true, message: '请输入单位', trigger: 'blur' }],
 }
 
+const operatingItem = ref(null)
+const stockInDialogVisible = ref(false)
+const stockInFormRef = ref(null)
+const stockInData = ref({ quantity: 0, unit_cost: 0, handler: '', reason: '', batch_id: '', notes: '' })
+
+const stockOutDialogVisible = ref(false)
+const stockOutFormRef = ref(null)
+const stockOutData = ref({ quantity: 0, handler: '', reason: '', batch_id: '', notes: '' })
+
+const stockOpRules = {
+  quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }],
+  handler: [{ required: true, message: '请输入经办人', trigger: 'blur' }],
+}
+
+const checkDialogVisible = ref(false)
+const checkFormRef = ref(null)
+const checkData = ref({ actual_quantity: 0, handler: '', reason: '', notes: '' })
+const checkRules = {
+  actual_quantity: [{ required: true, message: '请输入实际数量', trigger: 'blur' }],
+  handler: [{ required: true, message: '请输入经办人', trigger: 'blur' }],
+}
+
 const adjustDialogVisible = ref(false)
 const adjustingItem = ref(null)
 const adjustFormRef = ref(null)
-const adjustData = ref({ mode: 'set', amount: 0 })
+const adjustData = ref({ mode: 'set', amount: 0, handler: '', reason: '' })
 const adjustRules = {
   amount: [{ required: true, message: '请输入数量', trigger: 'blur' }],
+  handler: [{ required: true, message: '请输入经办人', trigger: 'blur' }],
 }
 
 const typeIcon = (type) => {
@@ -367,9 +473,99 @@ const submitForm = async () => {
   }
 }
 
+const openStockInDialog = (row) => {
+  operatingItem.value = row
+  stockInData.value = { quantity: 0, unit_cost: 0, handler: '', reason: '', batch_id: '', notes: '' }
+  stockInDialogVisible.value = true
+}
+
+const submitStockIn = async () => {
+  try {
+    await stockInFormRef.value.validate()
+  } catch {
+    return
+  }
+  try {
+    const payload = {
+      quantity: stockInData.value.quantity,
+      unit_cost: stockInData.value.unit_cost || null,
+      handler: stockInData.value.handler,
+      reason: stockInData.value.reason || null,
+      batch_id: stockInData.value.batch_id ? Number(stockInData.value.batch_id) : null,
+      notes: stockInData.value.notes || null,
+    }
+    await stockIn(operatingItem.value.id, payload)
+    ElMessage.success('入库成功')
+    stockInDialogVisible.value = false
+    fetchItems()
+    fetchAlerts()
+  } catch {
+    ElMessage.error('入库失败')
+  }
+}
+
+const openStockOutDialog = (row) => {
+  operatingItem.value = row
+  stockOutData.value = { quantity: 0, handler: '', reason: '', batch_id: '', notes: '' }
+  stockOutDialogVisible.value = true
+}
+
+const submitStockOut = async () => {
+  try {
+    await stockOutFormRef.value.validate()
+  } catch {
+    return
+  }
+  try {
+    const payload = {
+      quantity: stockOutData.value.quantity,
+      handler: stockOutData.value.handler,
+      reason: stockOutData.value.reason || null,
+      batch_id: stockOutData.value.batch_id ? Number(stockOutData.value.batch_id) : null,
+      notes: stockOutData.value.notes || null,
+    }
+    await stockOut(operatingItem.value.id, payload)
+    ElMessage.success('出库成功')
+    stockOutDialogVisible.value = false
+    fetchItems()
+    fetchAlerts()
+  } catch {
+    ElMessage.error('出库失败，可能库存不足')
+  }
+}
+
+const openCheckDialog = (row) => {
+  operatingItem.value = row
+  checkData.value = { actual_quantity: row.quantity, handler: '', reason: '', notes: '' }
+  checkDialogVisible.value = true
+}
+
+const submitCheck = async () => {
+  try {
+    await checkFormRef.value.validate()
+  } catch {
+    return
+  }
+  try {
+    const payload = {
+      actual_quantity: checkData.value.actual_quantity,
+      handler: checkData.value.handler,
+      reason: checkData.value.reason || null,
+      notes: checkData.value.notes || null,
+    }
+    await inventoryCheck(operatingItem.value.id, payload)
+    ElMessage.success('盘点完成')
+    checkDialogVisible.value = false
+    fetchItems()
+    fetchAlerts()
+  } catch {
+    ElMessage.error('盘点失败')
+  }
+}
+
 const openAdjustDialog = (row) => {
   adjustingItem.value = row
-  adjustData.value = { mode: 'set', amount: row.quantity }
+  adjustData.value = { mode: 'set', amount: row.quantity, handler: '', reason: '' }
   adjustDialogVisible.value = true
 }
 
@@ -397,6 +593,14 @@ const submitAdjust = async () => {
   }
 }
 
+const goHistory = () => {
+  router.push('/inventory/history')
+}
+
+const goItemHistory = (row) => {
+  router.push({ path: '/inventory/history', query: { item_id: row.id } })
+}
+
 onMounted(() => {
   fetchItems()
   fetchAlerts()
@@ -420,6 +624,11 @@ onMounted(() => {
   font-weight: 700;
   color: #5d3a1a;
   margin: 0;
+}
+
+.header-actions {
+  display: flex;
+  gap: 10px;
 }
 
 .page-header .el-button {

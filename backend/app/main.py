@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import Base, engine
-from app.api import auth, users, breweries, recipes, batches, inventory, tasting, dashboard
+from app.api import auth, users, breweries, recipes, batches, inventory, inventory_history, tasting, dashboard
 from app.models import user as user_model, brewery as brewery_model, recipe as recipe_model, batch as batch_model, inventory as inventory_model, tasting as tasting_model, audit as audit_model, login_attempt as login_attempt_model
 import os
 
@@ -25,6 +25,7 @@ app.include_router(breweries.router)
 app.include_router(recipes.router)
 app.include_router(batches.router)
 app.include_router(inventory.router)
+app.include_router(inventory_history.router)
 app.include_router(tasting.router)
 app.include_router(dashboard.router)
 

@@ -2,7 +2,7 @@ from app.models.user import User, RoleEnum
 from app.models.brewery import Brewery
 from app.models.recipe import Recipe, RecipeVersion, MaltBillItem, HopScheduleItem, AdditionTypeEnum, YeastSelection, WaterProfile
 from app.models.batch import Batch, BatchStatusEnum, BrewLogEntry, BrewStageEnum
-from app.models.inventory import InventoryItem, InventoryTypeEnum
+from app.models.inventory import InventoryItem, InventoryTypeEnum, InventoryHistory, OperationTypeEnum, ApprovalStatusEnum, InventoryCostBatch
 from app.models.tasting import TastingNote
 from app.models.audit import AuditLog
 from app.models.login_attempt import LoginAttempt
@@ -24,6 +24,10 @@ __all__ = [
     "BrewStageEnum",
     "InventoryItem",
     "InventoryTypeEnum",
+    "InventoryHistory",
+    "OperationTypeEnum",
+    "ApprovalStatusEnum",
+    "InventoryCostBatch",
     "TastingNote",
     "AuditLog",
     "LoginAttempt",

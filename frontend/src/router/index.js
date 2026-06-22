@@ -65,6 +65,11 @@ const routes = [
         component: () => import('@/views/inventory/InventoryListView.vue'),
       },
       {
+        path: 'inventory/history',
+        name: 'InventoryHistory',
+        component: () => import('@/views/inventory/InventoryHistoryView.vue'),
+      },
+      {
         path: 'tasting',
         name: 'TastingList',
         component: () => import('@/views/tasting/TastingListView.vue'),

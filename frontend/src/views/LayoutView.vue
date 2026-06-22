@@ -117,7 +117,10 @@ const userStore = useUserStore()
 
 const isCollapsed = ref(false)
 
-const activeMenu = computed(() => route.path)
+const activeMenu = computed(() => {
+  if (route.path.startsWith('/inventory')) return '/inventory'
+  return route.path
+})
 
 const showBreweryMenu = computed(() =>
   hasPermission(userStore.userRole, ROLES.brewery_admin)
