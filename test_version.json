@@ -1,0 +1,7 @@
+{
+  "target_volume_liters": 20,
+  "malt_bill": [{"name": "基础麦芽", "weight_kg": 4.5, "potential_yield": 75}],
+  "hop_schedule": [{"name": "西楚酒花", "weight_g": 50, "aa_percent": 12, "add_time_minutes": 60, "addition_type": "boil"}],
+  "yeast": {"strain_name": "US-05", "pitch_rate": 0.75},
+  "water": {"source_ca": 50, "source_mg": 10, "source_na": 20, "source_so4": 100, "source_cl": 50, "source_hco3": 100}
+}
