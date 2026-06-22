@@ -273,6 +273,12 @@
         <el-form-item label="调整原因" prop="reason">
           <el-input v-model="adjustData.reason" />
         </el-form-item>
+        <el-form-item label="关联批次">
+          <el-input v-model="adjustData.batch_id" placeholder="批次ID（可选）" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="adjustData.notes" type="textarea" :rows="2" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="adjustDialogVisible = false">取消</el-button>
@@ -288,7 +294,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus, List } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { getItems, createItem, updateItem, getStockAlerts, stockIn, stockOut, inventoryCheck } from '@/api/inventory'
+import { getItems, createItem, updateItem, getStockAlerts, stockIn, stockOut, inventoryCheck, adjustStock } from '@/api/inventory'
 import { useUserStore } from '@/store/user'
 import { hasPermission, ROLES } from '@/utils/roles'
 
@@ -353,7 +359,7 @@ const checkRules = {
 const adjustDialogVisible = ref(false)
 const adjustingItem = ref(null)
 const adjustFormRef = ref(null)
-const adjustData = ref({ mode: 'set', amount: 0, handler: '', reason: '' })
+const adjustData = ref({ mode: 'set', amount: 0, handler: '', reason: '', batch_id: '', notes: '' })
 const adjustRules = {
   amount: [{ required: true, message: '请输入数量', trigger: 'blur' }],
   handler: [{ required: true, message: '请输入经办人', trigger: 'blur' }],
@@ -565,7 +571,7 @@ const submitCheck = async () => {
 
 const openAdjustDialog = (row) => {
   adjustingItem.value = row
-  adjustData.value = { mode: 'set', amount: row.quantity, handler: '', reason: '' }
+  adjustData.value = { mode: 'set', amount: row.quantity, handler: '', reason: '', batch_id: '', notes: '' }
   adjustDialogVisible.value = true
 }
 
@@ -583,7 +589,13 @@ const submitAdjust = async () => {
     return
   }
   try {
-    await updateItem(adjustingItem.value.id, { quantity: newQty })
+    await adjustStock(adjustingItem.value.id, {
+      new_quantity: newQty,
+      handler: adjustData.value.handler,
+      reason: adjustData.value.reason || null,
+      batch_id: adjustData.value.batch_id ? Number(adjustData.value.batch_id) : null,
+      notes: adjustData.value.notes || null,
+    })
     ElMessage.success('调整成功')
     adjustDialogVisible.value = false
     fetchItems()

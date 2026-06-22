@@ -16,6 +16,8 @@ export const stockOut = (itemId, data) => post(`/api/inventory/${itemId}/stock-o
 
 export const inventoryCheck = (itemId, data) => post(`/api/inventory/${itemId}/check`, data)
 
+export const adjustStock = (itemId, data) => post(`/api/inventory/${itemId}/adjust`, data)
+
 export const getFifoCost = (itemId) => get(`/api/inventory/${itemId}/fifo-cost`)
 
 export const getHistoryList = (params) => get('/api/inventory/history/list', params)

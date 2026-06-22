@@ -9,6 +9,7 @@ from app.models import User, RoleEnum, ApprovalStatusEnum
 from app.schemas.inventory_history import (
     StockOperationRequest,
     InventoryCheckRequest,
+    AdjustStockRequest,
     InventoryHistoryResponse,
     InventoryHistoryListResponse,
     ApprovalRequest,
@@ -93,6 +94,27 @@ def stock_out(
     result = inventory_history_service.stock_out(db, item_id, body, current_user.username)
     if result is None:
         raise HTTPException(status_code=400, detail="原料不存在或库存不足")
+    return _to_response(db, result)
+
+
+@router.post("/{item_id}/adjust", response_model=InventoryHistoryResponse)
+def adjust_stock(
+    item_id: int,
+    body: AdjustStockRequest,
+    current_user: User = Depends(require_role(RoleEnum.brewer, RoleEnum.brewery_admin, RoleEnum.super_admin)),
+    db: Session = Depends(get_db),
+):
+    if body.new_quantity < 0:
+        raise HTTPException(status_code=400, detail="调整后数量不能为负")
+    result = inventory_history_service.adjust_stock_with_history(
+        db, item_id, body.new_quantity,
+        reason=body.reason,
+        handler_name=body.handler or current_user.username,
+        batch_id=body.batch_id,
+        notes=body.notes,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="原料不存在")
     return _to_response(db, result)
 
 

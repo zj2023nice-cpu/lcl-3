@@ -315,11 +315,12 @@ def approve_history(db: Session, history_id: int, approval_status: ApprovalStatu
     return record
 
 
-def adjust_stock_with_history(db: Session, item_id: int, old_qty: float, new_qty: float, reason: str = None, handler_name: str = None) -> InventoryHistory:
+def adjust_stock_with_history(db: Session, item_id: int, new_qty: float, reason: str = None, handler_name: str = None, batch_id: int = None, notes: str = None) -> InventoryHistory:
     item = db.query(InventoryItem).filter(InventoryItem.id == item_id).first()
     if not item:
         return None
 
+    old_qty = item.quantity
     change = new_qty - old_qty
     item.quantity = new_qty
     item.updated_at = datetime.utcnow()
@@ -334,8 +335,10 @@ def adjust_stock_with_history(db: Session, item_id: int, old_qty: float, new_qty
         quantity_after=new_qty,
         reason=reason or "手动调整",
         handler=handler_name,
+        batch_id=batch_id,
         is_abnormal=is_abnormal,
         approval_status=approval_status,
+        notes=notes,
     )
     db.add(history)
     db.commit()

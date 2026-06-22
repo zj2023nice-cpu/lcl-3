@@ -22,6 +22,14 @@ class InventoryCheckRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class AdjustStockRequest(BaseModel):
+    new_quantity: float
+    reason: Optional[str] = None
+    handler: Optional[str] = None
+    batch_id: Optional[int] = None
+    notes: Optional[str] = None
+
+
 class InventoryHistoryResponse(BaseModel):
     id: int
     inventory_item_id: int
