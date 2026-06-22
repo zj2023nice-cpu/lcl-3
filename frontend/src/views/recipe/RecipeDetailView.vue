@@ -43,38 +43,13 @@
 
     <RecipeCalcPanel v-if="calculation" :calculation="calculation" class="calc-section" />
 
-    <div v-if="compareData" class="compare-section">
-      <div class="compare-header">
-        <h3>版本对比</h3>
-        <el-button text @click="compareData = null">关闭对比</el-button>
-      </div>
-      <div class="compare-grid">
-        <div class="compare-col">
-          <h4>版本 A</h4>
-          <el-descriptions :column="1" border size="small">
-            <el-descriptions-item label="目标产量">{{ compareData.version_a?.target_volume_liters || '—' }} L</el-descriptions-item>
-            <el-descriptions-item label="麦芽数量">{{ compareData.version_a?.malt_bill?.length || 0 }} 种</el-descriptions-item>
-            <el-descriptions-item label="酒花数量">{{ compareData.version_a?.hop_schedule?.length || 0 }} 种</el-descriptions-item>
-          </el-descriptions>
-        </div>
-        <div class="compare-col">
-          <h4>版本 B</h4>
-          <el-descriptions :column="1" border size="small">
-            <el-descriptions-item label="目标产量">{{ compareData.version_b?.target_volume_liters || '—' }} L</el-descriptions-item>
-            <el-descriptions-item label="麦芽数量">{{ compareData.version_b?.malt_bill?.length || 0 }} 种</el-descriptions-item>
-            <el-descriptions-item label="酒花数量">{{ compareData.version_b?.hop_schedule?.length || 0 }} 种</el-descriptions-item>
-          </el-descriptions>
-        </div>
-      </div>
-      <div v-if="compareData.changes && Object.keys(compareData.changes).length" class="compare-changes">
-        <h4>变更内容</h4>
-        <el-descriptions :column="1" border size="small">
-          <el-descriptions-item v-for="(val, key) in compareData.changes" :key="key" :label="key">
-            <pre>{{ JSON.stringify(val, null, 2) }}</pre>
-          </el-descriptions-item>
-        </el-descriptions>
-      </div>
-    </div>
+    <RecipeVersionCompare
+      v-if="compareData"
+      :compare-data="compareData"
+      :recipe-name="recipe.name"
+      class="compare-section"
+      @close="compareData = null"
+    />
 
     <div class="detail-body">
       <div class="detail-main">
@@ -179,6 +154,7 @@ import { useUserStore } from '@/store/user'
 import { hasPermission, ROLES } from '@/utils/roles'
 import RecipeCalcPanel from '@/components/recipe/RecipeCalcPanel.vue'
 import WaterAdjustmentPanel from '@/components/recipe/WaterAdjustmentPanel.vue'
+import RecipeVersionCompare from '@/components/recipe/RecipeVersionCompare.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -361,38 +337,7 @@ onMounted(async () => {
 }
 
 .compare-section {
-  background: #fff;
-  border-radius: 12px;
-  padding: 20px;
   margin-bottom: 20px;
-  box-shadow: 0 2px 8px rgba(93, 58, 26, 0.08);
-}
-
-.compare-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.compare-header h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: #5d3a1a;
-  margin: 0;
-}
-
-.compare-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
-
-.compare-col h4 {
-  font-size: 14px;
-  font-weight: 600;
-  color: #7a4f2e;
-  margin: 0 0 8px;
 }
 
 .detail-body {

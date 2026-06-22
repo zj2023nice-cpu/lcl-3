@@ -382,6 +382,168 @@ def calculate_recipe_endpoint(
     return calculate_recipe(version_data)
 
 
+def _compare_malt_bill(v1, v2):
+    """对比麦芽用量对比，逐项对比
+
+    返回格式:
+    [
+        {
+            "name": "...",
+            "value_a": 重量kg (kg
+            "value_b": ...,
+            "change_type": "added" | "removed" | "changed" | "unchanged",
+            "diff": 差值 (b - a)
+        },
+        ...
+    ]
+    """
+    result = []
+    v1_map = {m.name or f"malt_{m.id}": m for m in v1.malt_bill}
+    v2_map = {m.name or f"malt_{m.id}": m for m in v2.malt_bill}
+    
+    all_keys = set(v1_map.keys()) | set(v2_map.keys())
+    
+    for key in sorted(all_keys):
+        m1 = v1_map.get(key)
+        m2 = v2_map.get(key)
+        
+        name = m1.name if m1 else m2.name
+        val_a = m1.weight_kg if m1 else 0
+        val_b = m2.weight_kg if m2 else 0
+        
+        if m1 and m2:
+            if abs(val_a - val_b) < 0.001:
+                change_type = "unchanged"
+            else:
+                change_type = "changed"
+        elif m2 and not m1:
+            change_type = "added"
+        else:
+            change_type = "removed"
+        
+        result.append({
+            "name": name,
+            "value_a": val_a,
+            "value_b": val_b,
+            "change_type": change_type,
+            "diff": val_b - val_a,
+            "potential_yield_a": m1.potential_yield if m1 else None,
+            "potential_yield_b": m2.potential_yield if m2 else None,
+        })
+    
+    return result
+
+
+def _compare_hop_schedule(v1, v2):
+    """对比酒花计划，逐项对比用量和时间
+
+    返回格式:
+    [
+        {
+            "name": "...",
+            "weight_a": g,
+            "weight_b": g,
+            "time_a": min,
+            "time_b": min,
+            "weight_change": "added" | "removed" | "changed" | "unchanged",
+            "time_change": "added" | "removed" | "changed" | "unchanged",
+            "weight_diff": 差值,
+            "time_diff": 差值,
+            "aa_percent_a": ...,
+            "aa_percent_b": ...,
+            "addition_type_a": ...,
+            "addition_type_b": ...,
+        },
+        ...
+    ]
+    """
+    result = []
+    v1_map = {h.name or f"hop_{h.id}": h for h in v1.hop_schedule}
+    v2_map = {h.name or f"hop_{h.id}": h for h in v2.hop_schedule}
+    
+    all_keys = set(v1_map.keys()) | set(v2_map.keys())
+    
+    for key in sorted(all_keys):
+        h1 = v1_map.get(key)
+        h2 = v2_map.get(key)
+        
+        name = h1.name if h1 else h2.name
+        weight_a = h1.weight_g if h1 else 0
+        weight_b = h2.weight_g if h2 else 0
+        time_a = h1.add_time_minutes if h1 else 0
+        time_b = h2.add_time_minutes if h2 else 0
+        
+        if h1 and h2:
+            weight_change = "unchanged" if abs(weight_a - weight_b) < 0.001 else "changed"
+            time_change = "unchanged" if abs(time_a - time_b) < 0.001 else "changed"
+        elif h2 and not h1:
+            weight_change = "added"
+            time_change = "added"
+        else:
+            weight_change = "removed"
+            time_change = "removed"
+        
+        result.append({
+            "name": name,
+            "weight_a": weight_a,
+            "weight_b": weight_b,
+            "time_a": time_a,
+            "time_b": time_b,
+            "weight_change": weight_change,
+            "time_change": time_change,
+            "weight_diff": weight_b - weight_a,
+            "time_diff": time_b - time_a,
+            "aa_percent_a": h1.aa_percent if h1 else None,
+            "aa_percent_b": h2.aa_percent if h2 else None,
+            "addition_type_a": h1.addition_type if h1 else None,
+            "addition_type_b": h2.addition_type if h2 else None,
+        })
+    
+    return result
+
+
+def _compare_water_profile(v1, v2):
+    """对比水化学参数
+
+    返回格式:
+    {
+        "ca": {"value_a": , "value_b": , "change_type": , "diff": },
+        ...
+    }
+    """
+    IONS = ["source_ca", "source_mg", "source_na", "source_so4", "source_cl", "source_hco3"]
+    
+    w1 = v1.water_profiles[0] if v1.water_profiles else None
+    w2 = v2.water_profiles[0] if v2.water_profiles else None
+    
+    result = {}
+    for ion in IONS:
+        val_a = getattr(w1, ion, 0) or 0
+        val_b = getattr(w2, ion, 0) or 0
+        
+        if abs(val_a - val_b) < 0.001:
+            change_type = "unchanged"
+        else:
+            change_type = "changed"
+        
+        result[ion] = {
+            "value_a": val_a,
+            "value_b": val_b,
+            "change_type": change_type,
+            "diff": val_b - val_a,
+        }
+    
+    style_a = w1.target_style if w1 else None
+    style_b = w2.target_style if w2 else None
+    result["target_style"] = {
+        "value_a": style_a,
+        "value_b": style_b,
+        "change_type": "unchanged" if style_a == style_b else "changed",
+    }
+    
+    return result
+
+
 @router.get("/{recipe_id}/compare")
 def compare_versions(
     recipe_id: int,
@@ -405,31 +567,26 @@ def compare_versions(
     ).first()
     if not v1 or not v2:
         raise HTTPException(status_code=404, detail="Version not found")
+    
+    v1_resp = _build_version_response(v1)
+    v2_resp = _build_version_response(v2)
+    
     diff = {
-        "version_a": _build_version_response(v1).model_dump(),
-        "version_b": _build_version_response(v2).model_dump(),
-        "changes": {},
+        "version_a": v1_resp.model_dump(),
+        "version_b": v2_resp.model_dump(),
+        "version_a_number": v1.version_number,
+        "version_b_number": v2.version_number,
+        "malt_bill_compare": _compare_malt_bill(v1, v2),
+        "hop_schedule_compare": _compare_hop_schedule(v1, v2),
+        "water_profile_compare": _compare_water_profile(v1, v2),
+        "target_volume": {
+            "value_a": v1.target_volume_liters,
+            "value_b": v2.target_volume_liters,
+            "change_type": "unchanged" if abs(v1.target_volume_liters - v2.target_volume_liters) < 0.001 else "changed",
+            "diff": v2.target_volume_liters - v1.target_volume_liters,
+        },
     }
-    if v1.target_volume_liters != v2.target_volume_liters:
-        diff["changes"]["target_volume_liters"] = {
-            "from": v1.target_volume_liters,
-            "to": v2.target_volume_liters,
-        }
-    if v1.malt_bill != v2.malt_bill:
-        diff["changes"]["malt_bill"] = {
-            "version_a_count": len(v1.malt_bill),
-            "version_b_count": len(v2.malt_bill),
-        }
-    if v1.hop_schedule != v2.hop_schedule:
-        diff["changes"]["hop_schedule"] = {
-            "version_a_count": len(v1.hop_schedule),
-            "version_b_count": len(v2.hop_schedule),
-        }
-    if v1.yeast_selections != v2.yeast_selections:
-        diff["changes"]["yeast"] = {
-            "version_a": [y.strain_name for y in v1.yeast_selections],
-            "version_b": [y.strain_name for y in v2.yeast_selections],
-        }
+    
     return diff
 
 
