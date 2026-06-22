@@ -19,3 +19,7 @@ frontend/dist/
 uploads/
 *.log
 backend/libs/
+backend/brewery.db
+*.sqlite
+*.sqlite3
+backend/uploads/

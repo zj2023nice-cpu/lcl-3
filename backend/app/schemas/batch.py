@@ -125,6 +125,15 @@ class OcrResultResponse(BaseModel):
     status: str
     gravity_reading: Optional[GravityReadingResponse] = None
     error: Optional[str] = None
+    install_hint: Optional[str] = None
+
+
+class OcrStatusResponse(BaseModel):
+    available: bool
+    pytesseract_installed: bool
+    tesseract_binary_found: bool
+    error_message: Optional[str] = None
+    install_hint: Optional[str] = None
 
 
 class BatchCreate(BaseModel):

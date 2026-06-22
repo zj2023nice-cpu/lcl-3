@@ -12,3 +12,18 @@ pydantic-settings==2.1.0
 slowapi==0.1.9
 python-dateutil==2.8.2
 aiofiles==23.2.1
+
+# ======================= 图像处理 & OCR 依赖 =======================
+# Pillow: 用于图片压缩、缩略图、水印、EXIF 提取等基础图像处理
+Pillow>=10.0.0
+
+# pytesseract: Python 封装的 Tesseract OCR，用于识别比重计读数
+# ⚠️  注意：pytesseract 需要系统额外安装 Tesseract OCR 引擎二进制文件
+#   - Windows: 下载地址 https://github.com/UB-Mannheim/tesseract/wiki  安装后请把 tesseract.exe 所在目录加入系统 PATH
+#   - macOS:   brew install tesseract tesseract-lang
+#   - Linux:   sudo apt install tesseract-ocr tesseract-ocr-eng
+#
+# 即使不安装 Tesseract 引擎，系统也可正常运行：
+#   - 照片上传、压缩、水印、排序、批量管理等功能全部可用
+#   - OCR 自动识别功能被禁用，可通过人工校对手动录入比重/温度/pH
+pytesseract>=0.3.10

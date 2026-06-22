@@ -2,11 +2,68 @@ import io
 import os
 import re
 import uuid
+import logging
 from datetime import datetime
 from typing import Optional, Tuple, Dict, Any
 from PIL import Image, ImageDraw, ImageFont, ExifTags
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+_OCR_PYTESSERACT_AVAILABLE = False
+_OCR_TESSERACT_BINARY_AVAILABLE = False
+_OCR_ERROR_MESSAGE = ""
+_OCR_INSTALL_HINT = (
+    "OCR 识别功能不可用。请按以下步骤安装依赖：\n"
+    "  1. 安装 Python 包:  pip install Pillow pytesseract\n"
+    "  2. 安装 Tesseract OCR 引擎:\n"
+    "     - Windows: 下载 https://github.com/UB-Mannheim/tesseract/wiki 并添加到 PATH\n"
+    "     - macOS:   brew install tesseract tesseract-lang\n"
+    "     - Linux:   sudo apt install tesseract-ocr tesseract-ocr-eng\n"
+    "  未安装时仍可上传照片和手动录入读数，仅自动识别功能被禁用。"
+)
+
+
+def _check_ocr_environment() -> None:
+    global _OCR_PYTESSERACT_AVAILABLE, _OCR_TESSERACT_BINARY_AVAILABLE, _OCR_ERROR_MESSAGE
+    try:
+        import pytesseract  # noqa: F401
+        _OCR_PYTESSERACT_AVAILABLE = True
+    except ImportError as e:
+        _OCR_ERROR_MESSAGE = f"pytesseract Python 包未安装: {e}"
+        logger.warning("[OCR] " + _OCR_ERROR_MESSAGE)
+        return
+
+    try:
+        import pytesseract
+        try:
+            version = pytesseract.get_tesseract_version()
+            _OCR_TESSERACT_BINARY_AVAILABLE = True
+            logger.info(f"[OCR] Tesseract OCR 引擎可用 (版本 {version})")
+        except Exception as e:
+            _OCR_ERROR_MESSAGE = f"未检测到 Tesseract OCR 二进制: {e}"
+            logger.warning("[OCR] " + _OCR_ERROR_MESSAGE)
+    except Exception as e:
+        _OCR_ERROR_MESSAGE = f"OCR 环境检查失败: {e}"
+        logger.warning("[OCR] " + _OCR_ERROR_MESSAGE)
+
+
+_check_ocr_environment()
+
+
+def is_ocr_available() -> bool:
+    return _OCR_PYTESSERACT_AVAILABLE and _OCR_TESSERACT_BINARY_AVAILABLE
+
+
+def get_ocr_status() -> Dict[str, Any]:
+    return {
+        "available": is_ocr_available(),
+        "pytesseract_installed": _OCR_PYTESSERACT_AVAILABLE,
+        "tesseract_binary_found": _OCR_TESSERACT_BINARY_AVAILABLE,
+        "error_message": _OCR_ERROR_MESSAGE,
+        "install_hint": _OCR_INSTALL_HINT,
+    }
 
 
 def extract_exif_datetime(image_path: str) -> Optional[datetime]:
@@ -214,6 +271,14 @@ def extract_gravity_from_text(text: str) -> Dict[str, Any]:
 
 
 def perform_ocr(image_path: str) -> Dict[str, Any]:
+    if not is_ocr_available():
+        return {
+            "success": False,
+            "error": _OCR_ERROR_MESSAGE or "OCR unavailable",
+            "raw_text": "",
+            "install_hint": _OCR_INSTALL_HINT,
+        }
+
     ocr_text = ""
     success = False
     error_msg = ""
@@ -225,14 +290,20 @@ def perform_ocr(image_path: str) -> Dict[str, Any]:
                 ocr_text = pytesseract.image_to_string(img, lang='eng')
                 success = True
             except Exception as e:
-                error_msg = str(e)
+                error_msg = f"OCR 识别失败: {e}"
+                logger.warning(f"[OCR] {error_msg}")
         except Exception as e:
-            error_msg = str(e)
-    except ImportError:
-        error_msg = "pytesseract not installed"
+            error_msg = f"无法读取图片: {e}"
+    except ImportError as e:
+        error_msg = f"pytesseract 未安装: {e}"
 
     if not success:
-        return {"success": False, "error": error_msg or "OCR processing failed", "raw_text": ocr_text}
+        return {
+            "success": False,
+            "error": error_msg or "OCR processing failed",
+            "raw_text": ocr_text,
+            "install_hint": _OCR_INSTALL_HINT,
+        }
 
     extracted = extract_gravity_from_text(ocr_text)
 

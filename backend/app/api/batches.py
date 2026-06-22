@@ -16,13 +16,20 @@ from app.schemas.batch import (
     BatchCreate, BatchUpdate, BatchResponse, BatchDetailResponse,
     BrewLogEntryCreate, BrewLogEntryResponse, FermentationCurve, BatchCalculation,
     BatchListResponse, BrewPhotoResponse, GravityReadingResponse,
-    GravityReadingUpdate, PhotoUploadResponse, OcrResultResponse,
+    GravityReadingUpdate, PhotoUploadResponse, OcrResultResponse, OcrStatusResponse,
 )
 from app.services import batch_service
 from app.utils.file_upload import process_multiple_photos, process_brew_photo
-from app.utils.image_processor import perform_ocr
+from app.utils.image_processor import perform_ocr, get_ocr_status, is_ocr_available
 
 router = APIRouter(prefix="/api/batches", tags=["batches"])
+
+
+@router.get("/ocr/status", response_model=OcrStatusResponse)
+def get_ocr_capability_status(
+    current_user: User = Depends(get_current_user),
+):
+    return OcrStatusResponse(**get_ocr_status())
 
 
 def _photo_to_response(photo: BrewPhoto) -> BrewPhotoResponse:
@@ -527,6 +534,7 @@ def run_ocr_on_photos(
                 photo_id=photo.id,
                 status="failed",
                 error=ocr_result.get("error", "OCR failed"),
+                install_hint=ocr_result.get("install_hint"),
             ))
     audit = AuditLog(
         user_id=current_user.id,
@@ -585,6 +593,7 @@ def run_ocr_single_photo(
             photo_id=photo.id,
             status="failed",
             error=ocr_result.get("error", "OCR failed"),
+            install_hint=ocr_result.get("install_hint"),
         )
 
 
